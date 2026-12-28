@@ -122,7 +122,7 @@ object LanternNative {
             val up = (-dy / (r * 0.45f)).coerceIn(0f, 2f)
             (1f - up * 0.55f).coerceAtLeast(0.08f)
         }
-        val radial = (1f / (1f + kotlin.math.pow((dist / (r * 0.55f)).toDouble(), 2.15).toFloat())).coerceIn(0f, 1f)
+        val radial = (1f / (1f + java.lang.Math.pow((dist / (r * 0.55f)).toDouble(), 2.15).toFloat())).coerceIn(0f, 1f)
         return (radial * downward).coerceIn(0f, 1f)
     }
 
