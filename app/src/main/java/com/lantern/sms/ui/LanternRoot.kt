@@ -1,0 +1,348 @@
+package com.lantern.sms.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.windowsizeclass.WindowSizeClass
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import com.lantern.sms.LanternApp
+import com.lantern.sms.data.local.LayoutMode
+import com.lantern.sms.ui.components.BiometricGate
+import com.lantern.sms.ui.components.PermissionBanner
+import com.lantern.sms.ui.lantern.VerticalLampRail
+import com.lantern.sms.ui.screens.ActivityLogScreen
+import com.lantern.sms.ui.screens.AiSettingsScreen
+import com.lantern.sms.ui.screens.AllowListScreen
+import com.lantern.sms.ui.screens.AnalyticsScreen
+import com.lantern.sms.ui.screens.AppSettingsScreen
+import com.lantern.sms.ui.screens.AssistantScreen
+import com.lantern.sms.ui.screens.ConversationListScreen
+import com.lantern.sms.ui.screens.ConversationScreen
+import com.lantern.sms.ui.state.AssistantViewModel
+import com.lantern.sms.ui.state.MainViewModel
+import com.lantern.sms.ui.state.SettingsViewModel
+import com.lantern.sms.ui.theme.LanternTheme
+import com.lantern.sms.ui.theme.LocalLanternPalette
+
+enum class LanternRoute {
+    HOME,
+    ASSISTANT,
+    SETTINGS,
+    ALLOW_LIST,
+    AI_SETTINGS,
+    ACTIVITY_LOG,
+    ANALYTICS
+}
+
+@Composable
+fun LanternRoot(
+    activity: FragmentActivity,
+    app: LanternApp,
+    windowSizeClass: WindowSizeClass,
+    mainVm: MainViewModel,
+    assistantVm: AssistantViewModel,
+    settingsVm: SettingsViewModel,
+    isDefaultSmsApp: Boolean,
+    hasSmsPermissions: Boolean,
+    onRequestDefaultSmsRole: () -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    val settings by mainVm.settings.collectAsState()
+    val conversations by mainVm.conversations.collectAsState()
+    val allowListedIds by mainVm.allowListedThreadIds.collectAsState()
+    val selectedThreadId by mainVm.selectedThreadId.collectAsState()
+    val selectedConv by mainVm.selectedConversation.collectAsState()
+    val selectedMsgs by mainVm.selectedMessages.collectAsState()
+    val lampLocked by mainVm.lampLocked.collectAsState()
+    val statusMessage by mainVm.statusMessage.collectAsState()
+    val analytics by mainVm.analytics.collectAsState()
+    val analyticsLoading by mainVm.analyticsLoading.collectAsState()
+
+    val assistantHistory by assistantVm.history.collectAsState()
+    val assistantPhase by assistantVm.phase.collectAsState()
+    val pendingConfirmation by assistantVm.pendingConfirmation.collectAsState()
+    val spokenEvent by assistantVm.spokenOutputEvent.collectAsState()
+
+    val profiles by settingsVm.profiles.collectAsState()
+    val allowList by settingsVm.allowList.collectAsState()
+    val logs by mainVm.autoReplyLogs.collectAsState()
+    val testResult by settingsVm.testResult.collectAsState()
+    val testing by settingsVm.testing.collectAsState()
+    val contacts by settingsVm.contacts.collectAsState()
+
+    var unlocked by remember(settings.appLockEnabled) { mutableStateOf(!settings.appLockEnabled) }
+    var route by remember { mutableStateOf(LanternRoute.HOME) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(statusMessage) {
+        statusMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            mainVm.clearStatusMessage()
+        }
+    }
+
+    LaunchedEffect(hasSmsPermissions) {
+        if (hasSmsPermissions) mainVm.importExistingHistoryIfNeeded()
+    }
+
+    val useSplitView = when (settings.layoutMode) {
+        LayoutMode.SINGLE_PANE -> false
+        LayoutMode.SPLIT_VIEW -> true
+        LayoutMode.AUTO -> windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
+    }
+
+    LanternTheme(
+        themeMode = settings.themeMode,
+        lockNightScene = settings.lockNightScene,
+        highContrast = settings.highContrastMode,
+        dynamicColor = settings.dynamicColorEnabled
+    ) {
+        val palette = LocalLanternPalette.current
+
+        if (!unlocked && settings.appLockEnabled) {
+            BiometricGate(
+                activity = activity,
+                onUnlocked = { unlocked = true },
+                onFallbackUnlock = { unlocked = true }
+            )
+            return@LanternTheme
+        }
+
+        Box(modifier = Modifier.fillMaxSize().background(palette.sceneBackground)) {
+            when (route) {
+                LanternRoute.ASSISTANT -> AssistantScreen(
+                    history = assistantHistory,
+                    phase = assistantPhase,
+                    pendingConfirmation = pendingConfirmation,
+                    spokenOutputEvent = spokenEvent,
+                    settings = settings,
+                    lampLocked = lampLocked,
+                    onBack = { route = LanternRoute.HOME },
+                    onToggleLampLock = { mainVm.toggleLampLock() },
+                    onSendCommand = { assistantVm.sendOwnerCommand(it) },
+                    onClearHistory = { assistantVm.clearHistory() },
+                    onPhaseChanged = { assistantVm.setPhase(it) },
+                    onClearSpokenEvent = { assistantVm.clearSpokenEvent() },
+                    onConfirmTool = { assistantVm.confirmPendingAction() },
+                    onCancelTool = { assistantVm.cancelPendingAction() },
+                    onUpdateModelOverride = { m -> settingsVm.updateSettings { it.copy(assistantModelOverride = m) } },
+                    onToggleHighThinking = { h -> settingsVm.updateSettings { it.copy(assistantHighThinking = h) } }
+                )
+
+                LanternRoute.SETTINGS -> AppSettingsScreen(
+                    settings = settings,
+                    onUpdateSettings = { settingsVm.updateSettings(it) },
+                    onOpenAllowList = { route = LanternRoute.ALLOW_LIST },
+                    onOpenAiSettings = { route = LanternRoute.AI_SETTINGS },
+                    onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
+                    onOpenAnalytics = { route = LanternRoute.ANALYTICS },
+                    onBack = { route = LanternRoute.HOME }
+                )
+
+                LanternRoute.ALLOW_LIST -> AllowListScreen(
+                    entries = allowList,
+                    contacts = contacts,
+                    onBack = { route = LanternRoute.SETTINGS },
+                    onLoadContacts = { settingsVm.loadContacts() },
+                    onAddContact = { name, num -> settingsVm.addAllowListContact(name, num) },
+                    onToggleEntry = { entry, enabled -> settingsVm.toggleAllowListEntry(entry, enabled) },
+                    onDeleteEntry = { settingsVm.removeAllowListEntry(it) }
+                )
+
+                LanternRoute.AI_SETTINGS -> AiSettingsScreen(
+                    settings = settings,
+                    profiles = profiles,
+                    testResult = testResult,
+                    testing = testing,
+                    getApiKey = { settingsVm.getApiKey(it) },
+                    getExtraHeadersJson = { settingsVm.getExtraHeadersJson(it) },
+                    defaultSystemPrompt = { settingsVm.defaultSystemPrompt() },
+                    defaultDisclosure = { settingsVm.defaultDisclosure(it) },
+                    exportJson = { settingsVm.exportSettingsJson() },
+                    importJson = { json, cb -> settingsVm.importSettingsJson(json, cb) },
+                    onSaveProfile = { p, key, hdrs -> settingsVm.saveProfile(p, key, hdrs) },
+                    onSetActiveProfile = { settingsVm.setActiveProfile(it) },
+                    onSetFallbackProfile = { settingsVm.setFallbackProfile(it) },
+                    onDeleteProfile = { settingsVm.deleteProfile(it) },
+                    onTestConnection = { settingsVm.testConnection(it) },
+                    onUpdateSettings = { settingsVm.updateSettings(it) },
+                    onBack = { route = LanternRoute.SETTINGS }
+                )
+
+                LanternRoute.ACTIVITY_LOG -> ActivityLogScreen(
+                    logs = logs,
+                    onBack = { route = LanternRoute.HOME },
+                    onClear = { settingsVm.clearAutoReplyLogs() }
+                )
+
+                LanternRoute.ANALYTICS -> AnalyticsScreen(
+                    snapshot = analytics,
+                    loading = analyticsLoading,
+                    configuredDelayMinutes = settings.autoReplyDelayMinutes,
+                    onRefresh = { mainVm.refreshAnalytics() },
+                    onAddAllowList = { name, num -> mainVm.addAllowListFromRecommendation(name, num) },
+                    onApplyRecommendedDelay = { mainVm.applyRecommendedDelay(it) },
+                    onBack = { route = LanternRoute.HOME }
+                )
+
+                LanternRoute.HOME -> {
+                    val banners: @Composable () -> Unit = {
+                        if (!isDefaultSmsApp) {
+                            PermissionBanner(
+                                title = "Set as default SMS app",
+                                message = "Required by Android to receive and store incoming SMS & MMS.",
+                                buttonLabel = "Set default",
+                                onAction = onRequestDefaultSmsRole
+                            )
+                        } else if (!hasSmsPermissions) {
+                            PermissionBanner(
+                                title = "Grant permissions",
+                                message = "Allow SMS, Contacts, and Notifications to enable messaging and inline reply.",
+                                buttonLabel = "Allow",
+                                onAction = onRequestPermissions
+                            )
+                        }
+                    }
+
+                    if (useSplitView) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            VerticalLampRail(
+                                conversations = conversations,
+                                allowListedSet = allowListedIds,
+                                selectedThreadId = selectedThreadId,
+                                delayMinutes = settings.autoReplyDelayMinutes,
+                                cobwebsEnabled = settings.cobwebsEnabled,
+                                masterAutoReplyOn = settings.masterAutoReplyEnabled,
+                                onSelectConversation = { mainVm.selectConversation(it) },
+                                onOpenAssistant = { route = LanternRoute.ASSISTANT },
+                                onOpenAnalytics = { route = LanternRoute.ANALYTICS },
+                                onOpenSettings = { route = LanternRoute.SETTINGS }
+                            )
+
+                            if (selectedConv == null) {
+                                ConversationListScreen(
+                                    conversations = conversations,
+                                    allowListedIds = allowListedIds,
+                                    selectedThreadId = selectedThreadId,
+                                    settings = settings,
+                                    showCompactToolbar = false,
+                                    topBanner = banners,
+                                    onSelectConversation = { mainVm.selectConversation(it) },
+                                    onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
+                                    onOpenAssistant = { route = LanternRoute.ASSISTANT },
+                                    onOpenAnalytics = { route = LanternRoute.ANALYTICS },
+                                    onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
+                                    onOpenSettings = { route = LanternRoute.SETTINGS },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                ConversationListScreen(
+                                    conversations = conversations,
+                                    allowListedIds = allowListedIds,
+                                    selectedThreadId = selectedThreadId,
+                                    settings = settings,
+                                    showCompactToolbar = false,
+                                    topBanner = banners,
+                                    onSelectConversation = { mainVm.selectConversation(it) },
+                                    onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
+                                    onOpenAssistant = { route = LanternRoute.ASSISTANT },
+                                    onOpenAnalytics = { route = LanternRoute.ANALYTICS },
+                                    onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
+                                    onOpenSettings = { route = LanternRoute.SETTINGS },
+                                    modifier = Modifier.weight(0.42f)
+                                )
+                                ConversationScreen(
+                                    conversation = selectedConv!!,
+                                    messages = selectedMsgs,
+                                    settings = settings,
+                                    isAllowListed = selectedConv!!.threadId in allowListedIds,
+                                    lampLocked = lampLocked,
+                                    showBackButton = false,
+                                    onBack = { mainVm.selectConversation(null) },
+                                    onSendSms = { mainVm.sendReply(selectedConv!!.address, it) },
+                                    onSendMms = { text, uri -> mainVm.sendMms(selectedConv!!.address, text, uri) },
+                                    onTogglePause = {
+                                        mainVm.toggleConversationPaused(
+                                            selectedConv!!.threadId,
+                                            !selectedConv!!.autoReplyPaused
+                                        )
+                                    },
+                                    onToggleLampLock = { mainVm.toggleLampLock() },
+                                    onLampColorPicked = { mainVm.setConversationLampColor(selectedConv!!.threadId, it) },
+                                    onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(selectedConv!!.threadId, it) },
+                                    onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
+                                    onSnapBack = { app.feedback.hapticSnap() },
+                                    modifier = Modifier.weight(0.58f)
+                                )
+                            }
+                        }
+                    } else {
+                        if (selectedConv != null) {
+                            ConversationScreen(
+                                conversation = selectedConv!!,
+                                messages = selectedMsgs,
+                                settings = settings,
+                                isAllowListed = selectedConv!!.threadId in allowListedIds,
+                                lampLocked = lampLocked,
+                                showBackButton = true,
+                                onBack = { mainVm.selectConversation(null) },
+                                onSendSms = { mainVm.sendReply(selectedConv!!.address, it) },
+                                onSendMms = { text, uri -> mainVm.sendMms(selectedConv!!.address, text, uri) },
+                                onTogglePause = {
+                                    mainVm.toggleConversationPaused(
+                                        selectedConv!!.threadId,
+                                        !selectedConv!!.autoReplyPaused
+                                    )
+                                },
+                                onToggleLampLock = { mainVm.toggleLampLock() },
+                                onLampColorPicked = { mainVm.setConversationLampColor(selectedConv!!.threadId, it) },
+                                onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(selectedConv!!.threadId, it) },
+                                onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
+                                onSnapBack = { app.feedback.hapticSnap() }
+                            )
+                        } else {
+                            ConversationListScreen(
+                                conversations = conversations,
+                                allowListedIds = allowListedIds,
+                                selectedThreadId = selectedThreadId,
+                                settings = settings,
+                                showCompactToolbar = true,
+                                topBanner = banners,
+                                onSelectConversation = { mainVm.selectConversation(it) },
+                                onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
+                                onOpenAssistant = { route = LanternRoute.ASSISTANT },
+                                onOpenAnalytics = { route = LanternRoute.ANALYTICS },
+                                onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
+                                onOpenSettings = { route = LanternRoute.SETTINGS }
+                            )
+                        }
+                    }
+                }
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 72.dp)
+            )
+        }
+    }
+}

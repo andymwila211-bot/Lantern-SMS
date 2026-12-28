@@ -1,0 +1,6 @@
+{
+  "name": "Lantern SMS",
+  "description": "Native Android SMS/MMS messaging app with a Rust core engine, physical lantern-lit UI, 4-hour allow-listed AI auto-reply, on-device ML analytics, and Gemini-powered personal assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

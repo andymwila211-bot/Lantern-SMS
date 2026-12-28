@@ -1,0 +1,92 @@
+package com.lantern.sms.receivers
+
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.lantern.sms.LanternApp
+import com.lantern.sms.data.local.MessageStatus
+import com.lantern.sms.data.mms.MmsImageProcessor
+import com.lantern.sms.data.mms.MmsPduCodec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.io.File
+
+class MmsActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        val app = context.applicationContext as LanternApp
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (intent.action) {
+                    ACTION_MMS_SENT -> {
+                        val localMsgId = intent.getLongExtra(EXTRA_LOCAL_MSG_ID, -1L)
+                        val pduPath = intent.getStringExtra(EXTRA_PDU_PATH)
+                        if (localMsgId > 0L) {
+                            if (resultCode == Activity.RESULT_OK) {
+                                app.database.messageDao().updateStatus(localMsgId, MessageStatus.SENT)
+                            } else {
+                                app.database.messageDao().updateStatus(
+                                    localMsgId,
+                                    MessageStatus.FAILED,
+                                    "MMS send failed (code $resultCode). Check carrier APN settings."
+                                )
+                            }
+                        }
+                        if (!pduPath.isNullOrBlank()) {
+                            runCatching { File(pduPath).delete() }
+                        }
+                    }
+
+                    ACTION_MMS_DOWNLOADED -> {
+                        val pduPath = intent.getStringExtra(EXTRA_PDU_PATH) ?: return@launch
+                        val fallbackFrom = intent.getStringExtra(EXTRA_FALLBACK_FROM).orEmpty()
+                        val file = File(pduPath)
+                        if (resultCode == Activity.RESULT_OK && file.exists()) {
+                            val bytes = file.readBytes()
+                            val parsed = MmsPduCodec.parseRetrieveConf(bytes)
+                            val from = parsed.fromAddress?.takeIf { it.isNotBlank() }
+                                ?: fallbackFrom.ifBlank { "Unknown" }
+
+                            val text = parsed.parts
+                                .filter { it.text != null }
+                                .joinToString(" ") { it.text!!.trim() }
+                                .trim()
+
+                            val mediaPart = parsed.parts.firstOrNull {
+                                it.contentType.startsWith("image/") ||
+                                    (!it.contentType.startsWith("text/") &&
+                                        !it.contentType.contains("smil"))
+                            }
+
+                            val savedPath = mediaPart?.let {
+                                MmsImageProcessor.saveDownscaledAttachment(context, it.data, it.contentType).absolutePath
+                            }
+
+                            app.repository.handleIncomingMms(
+                                address = from,
+                                body = text,
+                                attachmentPath = savedPath,
+                                mimeType = mediaPart?.contentType,
+                                timestampMs = System.currentTimeMillis()
+                            )
+                        }
+                        runCatching { file.delete() }
+                    }
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_MMS_SENT = "com.lantern.sms.ACTION_MMS_SENT"
+        const val ACTION_MMS_DOWNLOADED = "com.lantern.sms.ACTION_MMS_DOWNLOADED"
+        const val EXTRA_LOCAL_MSG_ID = "extra_local_msg_id"
+        const val EXTRA_PDU_PATH = "extra_pdu_path"
+        const val EXTRA_FALLBACK_FROM = "extra_fallback_from"
+    }
+}

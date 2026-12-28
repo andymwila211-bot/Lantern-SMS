@@ -1,0 +1,283 @@
+package com.lantern.sms.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.dp
+import com.lantern.sms.data.local.AppSettingsState
+import com.lantern.sms.data.local.ConversationEntity
+import com.lantern.sms.data.local.MessageEntity
+import com.lantern.sms.nativebridge.LanternNative
+import com.lantern.sms.ui.lantern.FrostedGlassBubble
+import com.lantern.sms.ui.lantern.HangingLampHeader
+import com.lantern.sms.ui.lantern.LanternComposer
+import com.lantern.sms.ui.lantern.LanternScene
+import com.lantern.sms.ui.theme.LocalLanternPalette
+
+private val LAMP_COLOR_CHOICES = listOf(
+    0xFFE5A456.toInt(),
+    0xFFD98A54.toInt(),
+    0xFFE2BE6B.toInt(),
+    0xFFA8B89A.toInt(),
+    0xFF8AA8BE.toInt(),
+    0xFF9CB6CC.toInt(),
+    0xFFC9938C.toInt(),
+    0xFFB5A3C4.toInt()
+)
+
+@Composable
+fun ConversationScreen(
+    conversation: ConversationEntity,
+    messages: List<MessageEntity>,
+    settings: AppSettingsState,
+    isAllowListed: Boolean,
+    lampLocked: Boolean,
+    showBackButton: Boolean,
+    onBack: () -> Unit,
+    onSendSms: (String) -> Unit,
+    onSendMms: (String?, Uri) -> Unit,
+    onTogglePause: () -> Unit,
+    onToggleLampLock: () -> Unit,
+    onLampColorPicked: (Int) -> Unit,
+    onToggleAssistantTrusted: (Boolean) -> Unit,
+    onDragSpeedChanged: (Float, Boolean) -> Unit,
+    onSnapBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLanternPalette.current
+    var draft by remember { mutableStateOf("") }
+    var showLampOptions by remember { mutableStateOf(false) }
+
+    var sceneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var sceneWidth by remember { mutableStateOf(600f) }
+    var lampOffsetFromCenter by remember { mutableStateOf(Offset(0f, 120f)) }
+
+    val now = System.currentTimeMillis()
+    val recentAiFlicker = (now - conversation.lastAiFlickerMs) in 0L..8_000L
+    val baseArgb = conversation.customLampColor ?: LanternNative.hashLampColor(conversation.displayName)
+    val lampColor = if (recentAiFlicker) palette.aiGlassEdge else Color(baseArgb)
+
+    val unansweredMs = if (conversation.lastMessageIsIncoming && conversation.unansweredSinceMs != null) {
+        (now - conversation.unansweredSinceMs).coerceAtLeast(0L)
+    } else 0L
+    val delayMs = settings.autoReplyDelayMinutes.coerceAtLeast(1) * 60_000L
+    val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
+    val cobwebs = if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+
+    val localLampCenter = Offset(sceneWidth * 0.5f + lampOffsetFromCenter.x, lampOffsetFromCenter.y)
+    val rootLampCenter = Offset(
+        sceneOriginInRoot.x + localLampCenter.x,
+        sceneOriginInRoot.y + localLampCenter.y
+    )
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    val mediaPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onSendMms(draft.trim().takeIf { it.isNotEmpty() }, uri)
+            draft = ""
+        }
+    }
+
+    val subtitle = buildString {
+        append(conversation.address)
+        if (isAllowListed) append(" • Allow-listed")
+        if (conversation.autoReplyPaused) append(" • Auto-reply paused")
+    }
+
+    LanternScene(
+        lampPosition = localLampCenter,
+        lampColor = lampColor,
+        flameIntensity = flame,
+        dustMotesEnabled = settings.dustMotesEnabled,
+        flickerEnabled = settings.flickerEnabled,
+        reducedMotion = settings.reducedMotion,
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                sceneOriginInRoot = coords.positionInRoot()
+                sceneWidth = coords.size.width.toFloat()
+            }
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            HangingLampHeader(
+                title = conversation.displayName,
+                subtitle = subtitle,
+                lampColor = lampColor,
+                flameIntensity = flame,
+                cobwebStrands = cobwebs,
+                isLocked = lampLocked,
+                isFixed = settings.lampFixed,
+                reducedMotion = settings.reducedMotion,
+                showBackButton = showBackButton,
+                isPaused = conversation.autoReplyPaused,
+                onToggleLock = onToggleLampLock,
+                onBack = onBack,
+                onTogglePause = onTogglePause,
+                onDragSpeedChanged = onDragSpeedChanged,
+                onSnapBack = onSnapBack,
+                onLampCenterChanged = { lampOffsetFromCenter = it }
+            )
+
+            // Quiet inline contact controls row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Lamp options",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    modifier = Modifier
+                        .clickable { showLampOptions = true }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(messages, key = { it.id }) { msg ->
+                    FrostedGlassBubble(
+                        message = msg,
+                        lampPositionInRoot = rootLampCenter,
+                        reducedMotion = settings.reducedMotion
+                    )
+                }
+            }
+
+            LanternComposer(
+                text = draft,
+                placeholder = "Write a message…",
+                onTextChange = { draft = it },
+                onSend = {
+                    val out = draft.trim()
+                    if (out.isNotEmpty()) {
+                        onSendSms(out)
+                        draft = ""
+                    }
+                },
+                showAttachButton = true,
+                onAttachClick = { mediaPicker.launch("image/*") }
+            )
+        }
+    }
+
+    if (showLampOptions) {
+        AlertDialog(
+            onDismissRequest = { showLampOptions = false },
+            containerColor = palette.surfaceElevated,
+            title = { Text("${conversation.displayName} lamp", color = palette.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = "Choose lamp glass color",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LAMP_COLOR_CHOICES.take(4).forEach { argb ->
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .clickable { onLampColorPicked(argb) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LAMP_COLOR_CHOICES.drop(4).forEach { argb ->
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .clickable { onLampColorPicked(argb) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Assistant may send without asking",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = "Off by default for safety",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = conversation.assistantCanSendWithoutAsking,
+                            onCheckedChange = onToggleAssistantTrusted
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLampOptions = false }) {
+                    Text("Done", color = palette.lampAmber)
+                }
+            }
+        )
+    }
+}

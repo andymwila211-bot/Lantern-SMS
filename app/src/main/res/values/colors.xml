@@ -1,0 +1,9 @@
+<resources>
+    <color name="night_void">#FF0A0A0D</color>
+    <color name="lantern_amber">#FFE5A456</color>
+    <color name="lantern_filament">#FFFFE4B5</color>
+    <color name="smoky_slate">#FF252D38</color>
+    <color name="silver_ai">#FF8FB0C9</color>
+    <color name="warm_ivory">#FFF1E6D2</color>
+    <color name="muted_ash">#FF9DA1AB</color>
+</resources>
