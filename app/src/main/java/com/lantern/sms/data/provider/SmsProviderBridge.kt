@@ -106,7 +106,7 @@ class SmsProviderBridge(private val context: Context) {
             val deliveredIntent = PendingIntent.getBroadcast(
                 context,
                 (localMessageId.toInt() * 31) + 2,
-                Intent(context, SmsStatusReceiver.ACTION_SMS_DELIVERED).apply {
+                Intent(context, SmsStatusReceiver::class.java).apply {
                     action = SmsStatusReceiver.ACTION_SMS_DELIVERED
                     putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
                 },
@@ -134,7 +134,7 @@ class SmsProviderBridge(private val context: Context) {
                     PendingIntent.getBroadcast(
                         context,
                         (localMessageId.toInt() * 100) + 50 + idx + 1,
-                        Intent(context, SmsStatusReceiver.ACTION_SMS_DELIVERED).apply {
+                        Intent(context, SmsStatusReceiver::class.java).apply {
                             action = SmsStatusReceiver.ACTION_SMS_DELIVERED
                             putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
                             putExtra(SmsStatusReceiver.EXTRA_IS_LAST_PART, isLast)
