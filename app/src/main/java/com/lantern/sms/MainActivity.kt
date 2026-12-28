@@ -16,6 +16,7 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.lantern.sms.diagnostics.CrashReporter
 import com.lantern.sms.ui.LanternRoot
 import com.lantern.sms.ui.state.AssistantViewModel
 import com.lantern.sms.ui.state.MainViewModel
@@ -34,29 +35,42 @@ class MainActivity : FragmentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         refreshRoleAndPermissions()
-        if (hasSmsPermissionsState.value) mainVm.importExistingHistoryIfNeeded()
+        if (hasSmsPermissionsState.value) {
+            runCatching { mainVm.importExistingHistoryIfNeeded() }
+                .onFailure { CrashReporter.recordWarning("History", "SMS import failed", it) }
+        }
     }
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshRoleAndPermissions()
-        if (hasSmsPermissionsState.value) mainVm.importExistingHistoryIfNeeded()
+        if (hasSmsPermissionsState.value) {
+            runCatching { mainVm.importExistingHistoryIfNeeded() }
+                .onFailure { CrashReporter.recordWarning("History", "SMS import failed", it) }
+        }
     }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        refreshRoleAndPermissions()
-        handleIncomingIntent(intent)
 
-        // Prompt for default SMS role on first launch if not yet assigned
-        if (!isDefaultSmsState.value) {
-            requestDefaultSmsRole()
-        } else if (!hasSmsPermissionsState.value) {
-            requestRuntimePermissions()
+        // Ensure handler is active even if Android restored this activity directly.
+        CrashReporter.install(this)
+
+        // If Application.onCreate failed, show the readable diagnostic report instead of crashing.
+        app.startupFailure?.let { failure ->
+            CrashReporter.showFatalError(this, failure)
+            finish()
+            return
         }
+
+        runCatching { enableEdgeToEdge() }
+            .onFailure { CrashReporter.recordWarning("UI", "enableEdgeToEdge failed", it) }
+
+        refreshRoleAndPermissions()
+        runCatching { handleIncomingIntent(intent) }
+            .onFailure { CrashReporter.recordWarning("Intent", "Could not process launch intent", it) }
 
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
@@ -73,15 +87,29 @@ class MainActivity : FragmentActivity() {
                 onRequestPermissions = { requestRuntimePermissions() }
             )
         }
+
+        // Defer system role / permission dialogs until after the first UI frame draws so
+        // launch never stalls or crashes before the user sees the app.
+        window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            if (!isDefaultSmsState.value) {
+                requestDefaultSmsRole()
+            } else if (!hasSmsPermissionsState.value) {
+                requestRuntimePermissions()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingIntent(intent)
+        if (app.startupFailure != null) return
+        runCatching { handleIncomingIntent(intent) }
+            .onFailure { CrashReporter.recordWarning("Intent", "Could not process new intent", it) }
     }
 
     override fun onResume() {
         super.onResume()
+        if (app.startupFailure != null) return
         refreshRoleAndPermissions()
     }
 
@@ -107,16 +135,20 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun refreshRoleAndPermissions() {
-        isDefaultSmsState.value = checkIsDefaultSmsApp()
+        isDefaultSmsState.value = runCatching { checkIsDefaultSmsApp() }
+            .onFailure { CrashReporter.recordWarning("Role", "Could not check default SMS role", it) }
+            .getOrDefault(false)
         val required = arrayOf(
             Manifest.permission.READ_SMS,
             Manifest.permission.SEND_SMS,
             Manifest.permission.RECEIVE_SMS,
             Manifest.permission.READ_CONTACTS
         )
-        hasSmsPermissionsState.value = required.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-        }
+        hasSmsPermissionsState.value = runCatching {
+            required.all {
+                ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+            }
+        }.getOrDefault(false)
     }
 
     private fun checkIsDefaultSmsApp(): Boolean {
@@ -129,32 +161,42 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun requestDefaultSmsRole() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val rm = getSystemService(RoleManager::class.java)
-            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS) && !rm.isRoleHeld(RoleManager.ROLE_SMS)) {
-                roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val rm = getSystemService(RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS) && !rm.isRoleHeld(RoleManager.ROLE_SMS)) {
+                    roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
+                } else if (rm == null || !rm.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                    CrashReporter.recordWarning("Role", "ROLE_SMS is unavailable on this device")
+                }
+            } else {
+                val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
+                    putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
+                }
+                roleLauncher.launch(intent)
             }
-        } else {
-            val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
-                putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
-            }
-            roleLauncher.launch(intent)
+        }.onFailure { err ->
+            CrashReporter.recordWarning("Role", "Could not open default SMS role prompt", err)
         }
     }
 
     private fun requestRuntimePermissions() {
-        val perms = mutableListOf(
-            Manifest.permission.READ_SMS,
-            Manifest.permission.SEND_SMS,
-            Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.RECEIVE_MMS,
-            Manifest.permission.RECEIVE_WAP_PUSH,
-            Manifest.permission.READ_CONTACTS
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        runCatching {
+            val perms = mutableListOf(
+                Manifest.permission.READ_SMS,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.RECEIVE_SMS,
+                Manifest.permission.RECEIVE_MMS,
+                Manifest.permission.RECEIVE_WAP_PUSH,
+                Manifest.permission.READ_CONTACTS
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permissionsLauncher.launch(perms.toTypedArray())
+        }.onFailure { err ->
+            CrashReporter.recordWarning("Permissions", "Could not request runtime permissions", err)
         }
-        permissionsLauncher.launch(perms.toTypedArray())
     }
 
     companion object {

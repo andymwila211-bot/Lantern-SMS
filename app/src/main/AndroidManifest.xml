@@ -67,6 +67,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Standalone diagnostic crash screen (runs in isolated :crash process) -->
+        <activity
+            android:name=".diagnostics.CrashReportActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.LanternSMS" />
+
         <!-- Required Default SMS App Receiver: SMS_DELIVER -->
         <receiver
             android:name=".receivers.SmsDeliverReceiver"

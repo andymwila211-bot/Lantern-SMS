@@ -4,10 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import com.lantern.sms.diagnostics.CrashReporter
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
@@ -38,35 +35,78 @@ abstract class LanternDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: LanternDatabase? = null
 
-        fun getInstance(context: Context): LanternDatabase {
+        fun getInstance(
+            context: Context,
+            securePreferences: SecurePreferences? = null
+        ): LanternDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
+                INSTANCE ?: buildDatabase(
+                    context.applicationContext,
+                    securePreferences
+                ).also { INSTANCE = it }
             }
         }
 
-        private fun buildDatabase(context: Context): LanternDatabase {
-            // Load SQLCipher native library and use a Keystore-backed passphrase.
-            System.loadLibrary("sqlcipher")
-            val securePrefs = SecurePreferences(context)
-            val passphraseBytes = securePrefs.getOrCreateDatabasePassphrase()
-            val factory = SupportOpenHelperFactory(passphraseBytes)
+        private fun buildDatabase(
+            context: Context,
+            securePreferences: SecurePreferences?
+        ): LanternDatabase {
+            val cipherFactory = runCatching {
+                System.loadLibrary("sqlcipher")
+                val prefs = securePreferences ?: SecurePreferences(context)
+                val passphraseBytes = prefs.getOrCreateDatabasePassphrase()
+                SupportOpenHelperFactory(passphraseBytes)
+            }.onFailure { err ->
+                val reason = "${err::class.java.simpleName}: ${err.message ?: "load failed"}"
+                CrashReporter.sqlCipherStatus = "Fallback (standard SQLite): $reason"
+                CrashReporter.recordWarning(
+                    "SQLCipher",
+                    "Could not initialize encrypted database; falling back to standard SQLite",
+                    err
+                )
+            }.getOrNull()
 
-            lateinit var db: LanternDatabase
-            db = Room.databaseBuilder(context, LanternDatabase::class.java, "lantern_sms_enc.db")
-                .openHelperFactory(factory)
-                .addCallback(object : Callback() {
-                    override fun onCreate(sqliteDb: SupportSQLiteDatabase) {
-                        super.onCreate(sqliteDb)
-                        CoroutineScope(Dispatchers.IO).launch {
-                            seedDefaultProfiles(db)
+            if (cipherFactory != null) {
+                val encryptedDb = runCatching {
+                    Room.databaseBuilder(
+                        context,
+                        LanternDatabase::class.java,
+                        "lantern_sms_enc.db"
+                    )
+                        .openHelperFactory(cipherFactory)
+                        .fallbackToDestructiveMigrationOnDowngrade()
+                        .build()
+                        .also { candidate ->
+                            // Force open right now so SQLCipher native errors are caught and
+                            // reported cleanly instead of crashing later on the first query.
+                            candidate.openHelper.writableDatabase.version
                         }
-                    }
-                })
+                }.onFailure { err ->
+                    val reason = "${err::class.java.simpleName}: ${err.message ?: "open failed"}"
+                    CrashReporter.sqlCipherStatus = "Fallback (standard SQLite): $reason"
+                    CrashReporter.recordWarning(
+                        "SQLCipher",
+                        "Encrypted database failed to open; falling back to standard SQLite",
+                        err
+                    )
+                }.getOrNull()
+
+                if (encryptedDb != null) {
+                    CrashReporter.sqlCipherStatus = "Enabled (SQLCipher)"
+                    return encryptedDb
+                }
+            }
+
+            return Room.databaseBuilder(
+                context,
+                LanternDatabase::class.java,
+                "lantern_sms_fallback.db"
+            )
+                .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
-            return db
         }
 
-        private suspend fun seedDefaultProfiles(db: LanternDatabase) {
+        suspend fun ensureDefaultProfilesSeeded(db: LanternDatabase) {
             if (db.providerProfileDao().getAll().isNotEmpty()) return
             db.providerProfileDao().upsert(
                 ProviderProfileEntity(

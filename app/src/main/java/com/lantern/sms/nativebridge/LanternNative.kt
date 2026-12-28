@@ -12,13 +12,17 @@ object LanternNative {
     @Volatile
     private var nativeLoaded: Boolean = false
 
+    @Volatile
+    var loadError: String? = null
+        private set
+
     init {
         nativeLoaded = try {
             System.loadLibrary("lantern_core")
+            loadError = null
             true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        } catch (_: SecurityException) {
+        } catch (t: Throwable) {
+            loadError = "${t::class.java.simpleName}: ${t.message ?: "library unavailable"}"
             false
         }
     }

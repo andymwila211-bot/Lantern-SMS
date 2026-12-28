@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.lantern.sms.LanternApp
 import com.lantern.sms.data.local.LayoutMode
+import com.lantern.sms.diagnostics.CrashReporter
 import com.lantern.sms.ui.components.BiometricGate
 import com.lantern.sms.ui.components.PermissionBanner
 import com.lantern.sms.ui.lantern.VerticalLampRail
@@ -35,6 +38,7 @@ import com.lantern.sms.ui.screens.AppSettingsScreen
 import com.lantern.sms.ui.screens.AssistantScreen
 import com.lantern.sms.ui.screens.ConversationListScreen
 import com.lantern.sms.ui.screens.ConversationScreen
+import com.lantern.sms.ui.screens.DiagnosticsScreen
 import com.lantern.sms.ui.state.AssistantViewModel
 import com.lantern.sms.ui.state.MainViewModel
 import com.lantern.sms.ui.state.SettingsViewModel
@@ -48,7 +52,8 @@ enum class LanternRoute {
     ALLOW_LIST,
     AI_SETTINGS,
     ACTIVITY_LOG,
-    ANALYTICS
+    ANALYTICS,
+    DIAGNOSTICS
 }
 
 @Composable
@@ -89,7 +94,10 @@ fun LanternRoot(
 
     var unlocked by remember(settings.appLockEnabled) { mutableStateOf(!settings.appLockEnabled) }
     var route by remember { mutableStateOf(LanternRoute.HOME) }
+    var diagRefreshKey by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val recordedWarnings = remember(diagRefreshKey) { CrashReporter.getWarnings(activity) }
+    val lastCrashReport = remember(diagRefreshKey) { CrashReporter.readLastCrash(activity) }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -153,6 +161,7 @@ fun LanternRoot(
                     onOpenAiSettings = { route = LanternRoute.AI_SETTINGS },
                     onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
                     onOpenAnalytics = { route = LanternRoute.ANALYTICS },
+                    onOpenDiagnostics = { route = LanternRoute.DIAGNOSTICS },
                     onBack = { route = LanternRoute.HOME }
                 )
 
@@ -202,22 +211,45 @@ fun LanternRoot(
                     onBack = { route = LanternRoute.HOME }
                 )
 
+                LanternRoute.DIAGNOSTICS -> DiagnosticsScreen(
+                    app = app,
+                    onBack = { route = LanternRoute.SETTINGS },
+                    onLogsCleared = { diagRefreshKey++ }
+                )
+
                 LanternRoute.HOME -> {
                     val banners: @Composable () -> Unit = {
-                        if (!isDefaultSmsApp) {
-                            PermissionBanner(
-                                title = "Set as default SMS app",
-                                message = "Required by Android to receive and store incoming SMS & MMS.",
-                                buttonLabel = "Set default",
-                                onAction = onRequestDefaultSmsRole
-                            )
-                        } else if (!hasSmsPermissions) {
-                            PermissionBanner(
-                                title = "Grant permissions",
-                                message = "Allow SMS, Contacts, and Notifications to enable messaging and inline reply.",
-                                buttonLabel = "Allow",
-                                onAction = onRequestPermissions
-                            )
+                        Column {
+                            if (lastCrashReport != null) {
+                                PermissionBanner(
+                                    title = "Previous crash recorded",
+                                    message = "Lantern saved the last error report so you can copy and share it.",
+                                    buttonLabel = "View log",
+                                    onAction = { route = LanternRoute.DIAGNOSTICS }
+                                )
+                            } else if (recordedWarnings.isNotEmpty()) {
+                                PermissionBanner(
+                                    title = "Startup warning (${recordedWarnings.size})",
+                                    message = "A component is running in safe fallback mode. Open diagnostics for details.",
+                                    buttonLabel = "Details",
+                                    onAction = { route = LanternRoute.DIAGNOSTICS }
+                                )
+                            }
+                            if (!isDefaultSmsApp) {
+                                PermissionBanner(
+                                    title = "Set as default SMS app",
+                                    message = "Required by Android to receive and store incoming SMS & MMS.",
+                                    buttonLabel = "Set default",
+                                    onAction = onRequestDefaultSmsRole
+                                )
+                            } else if (!hasSmsPermissions) {
+                                PermissionBanner(
+                                    title = "Grant permissions",
+                                    message = "Allow SMS, Contacts, and Notifications to enable messaging and inline reply.",
+                                    buttonLabel = "Allow",
+                                    onAction = onRequestPermissions
+                                )
+                            }
                         }
                     }
 

@@ -44,6 +44,7 @@ fun AppSettingsScreen(
     onOpenAiSettings: () -> Unit,
     onOpenActivityLog: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -126,6 +127,11 @@ fun AppSettingsScreen(
                 title = "App lock (Biometric / PIN)",
                 checked = settings.appLockEnabled,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(appLockEnabled = v) } }
+            )
+            NavRow(
+                "Diagnostics & error log",
+                "Crash reports, startup warnings, and encryption status",
+                onOpenDiagnostics
             )
 
             SectionHeading("Lantern scene & display")
