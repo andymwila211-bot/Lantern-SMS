@@ -75,6 +75,7 @@ fun FrostedGlassBubble(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
+    val configuration = LocalConfiguration.current
     val isSent = !message.isIncoming
     val isAi = message.source == MessageSource.AI_AUTO_REPLY
     val isAssistant = message.source == MessageSource.ASSISTANT_REQUEST
@@ -166,6 +167,8 @@ fun FrostedGlassBubble(
                 val dx = lampPositionInRoot.x - centerInRoot.x
                 val dy = lampPositionInRoot.y - centerInRoot.y
                 val angle = atan2(dy, dx)
+                val reach = configuration.screenHeightDp.dp.toPx() * 0.85f
+                val lit = (1f - kotlin.math.hypot(dx, dy) / reach).coerceIn(0.12f, 1f)
                 val lx = cos(angle)
                 val ly = sin(angle)
 
@@ -215,11 +218,21 @@ fun FrostedGlassBubble(
                     canvas.restore()
                 }
 
+                // Sheen falling across the face nearest the lamp
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(palette.lampCore.copy(alpha = 0.16f * lit), Color.Transparent),
+                        start = startPt,
+                        end = Offset(size.width * 0.5f, size.height * 0.5f)
+                    ),
+                    cornerRadius = cr
+                )
+
                 // Thin bright bevel facing the lamp
                 drawRoundRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            edgeColor.copy(alpha = (0.55f * edgeJitter).coerceAtMost(0.7f)),
+                            edgeColor.copy(alpha = (0.85f * lit * edgeJitter).coerceAtMost(0.8f)),
                             Color.Transparent
                         ),
                         start = startPt,
