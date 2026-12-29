@@ -309,7 +309,7 @@ fun AssistantScreen(
                 }
             }
 
-            if (!sttAvailable && settings.assistantSpeechInputEnabled) {
+            if (showModels && !sttAvailable && settings.assistantSpeechInputEnabled) {
                 Text(
                     text = "Voice input unavailable: no SpeechRecognizer service is installed on this tablet.",
                     style = MaterialTheme.typography.labelSmall,
@@ -331,21 +331,33 @@ fun AssistantScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Bottom
                 ) {
                     Text(
-                        text = "Ask about your messages",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "What should I look into?",
+                        style = MaterialTheme.typography.headlineMedium,
                         color = palette.textPrimary
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Try: “Summarize my unread messages”, “What did Sam say yesterday?”, or “Draft a polite reply saying I’ll call tonight.”",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
+                    Spacer(Modifier.height(16.dp))
+                    listOf(
+                        "Summarize my unread messages",
+                        "Who am I still owing a reply?",
+                        "Draft a reply saying I will call tonight"
+                    ).forEach { suggestion ->
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.textPrimary.copy(alpha = 0.07f))
+                                .clickable { draft = suggestion }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
