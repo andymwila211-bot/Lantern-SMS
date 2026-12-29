@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import compose.icons.tablericons.User
 import compose.icons.tablericons.DotsVertical
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -478,7 +479,7 @@ private fun ConversationRowCard(
                         color = palette.textPrimary
                     )
                 } else {
-                    Text("#", style = MaterialTheme.typography.titleLarge, color = palette.textSecondary)
+                    Icon(TablerIcons.User, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(22.dp))
                 }
             }
 

@@ -215,21 +215,12 @@ fun FrostedGlassBubble(
                     canvas.restore()
                 }
 
-                // Darker inner band conveying physical glass thickness
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = if (palette.isLight) 0.07f else 0.18f),
-                    topLeft = Offset(1.5f, 1.5f),
-                    size = Size((size.width - 3f).coerceAtLeast(0f), (size.height - 3f).coerceAtLeast(0f)),
-                    cornerRadius = CornerRadius(radiusPx - 1.5f, radiusPx - 1.5f),
-                    style = Stroke(width = 2.4f)
-                )
-
                 // Thin bright bevel facing the lamp
                 drawRoundRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            edgeColor.copy(alpha = (0.72f * edgeJitter).coerceAtMost(0.9f)),
-                            edgeColor.copy(alpha = 0.14f)
+                            edgeColor.copy(alpha = (0.55f * edgeJitter).coerceAtMost(0.7f)),
+                            Color.Transparent
                         ),
                         start = startPt,
                         end = endPt

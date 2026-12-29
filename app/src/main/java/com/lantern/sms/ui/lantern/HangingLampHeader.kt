@@ -105,8 +105,6 @@ fun HangingLampHeader(
         onLampCenterChanged(Offset(lampOffset.value.x, restingY + lampOffset.value.y))
     }
 
-    val initial = title.trim().firstOrNull()?.uppercase() ?: "L"
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -270,13 +268,6 @@ fun HangingLampHeader(
                         modifier = Modifier.size(56.dp)
                     )
                 }
-
-                Text(
-                    modifier = Modifier.offset(y = 7.dp),
-                    text = initial,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (palette.isLight) Color(0xFF231608) else Color(0xFF1D1307)
-                )
             }
 
             Spacer(Modifier.height(2.dp))

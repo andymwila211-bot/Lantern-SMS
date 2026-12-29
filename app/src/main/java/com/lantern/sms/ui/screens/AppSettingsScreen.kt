@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
-import com.lantern.sms.data.local.LampRowMode
 import com.lantern.sms.data.local.LayoutMode
 import com.lantern.sms.data.local.ThemeMode
 import com.lantern.sms.ui.components.GlassIconButton
@@ -119,7 +118,7 @@ fun AppSettingsScreen(
                 NavRow("Allow-list", "Choose contacts eligible for auto-reply", onOpenAllowList)
                 NavRow("AI settings", "Provider profiles, API key, prompts, test connection", onOpenAiSettings)
                 NavRow("Activity log", "Sent, failed, and skipped auto-replies", onOpenActivityLog)
-                NavRow("Analytics & ML", "On-device Rust insights and recommendations", onOpenAnalytics)
+                NavRow("Analytics", "Insights and suggestions", onOpenAnalytics)
             }
 
             SectionHeading("Personal assistant", TablerIcons.Stars)
@@ -130,12 +129,12 @@ fun AppSettingsScreen(
                     onCheckedChange = { v -> onUpdateSettings { it.copy(assistantAllowListOnly = v) } }
                 )
                 ToggleRow(
-                    title = "Voice input (SpeechRecognizer)",
+                    title = "Voice input",
                     checked = settings.assistantSpeechInputEnabled,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(assistantSpeechInputEnabled = v) } }
                 )
                 ToggleRow(
-                    title = "Spoken replies (TextToSpeech)",
+                    title = "Spoken replies",
                     checked = settings.assistantTtsEnabled,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(assistantTtsEnabled = v) } }
                 )
@@ -144,7 +143,7 @@ fun AppSettingsScreen(
             SectionHeading("Security", TablerIcons.ShieldCheck)
             SettingsGroup {
                 ToggleRow(
-                    title = "App lock (Biometric / PIN)",
+                    title = "App lock",
                     checked = settings.appLockEnabled,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(appLockEnabled = v) } }
                 )
@@ -157,6 +156,12 @@ fun AppSettingsScreen(
 
             SectionHeading("Lantern scene & display", TablerIcons.Palette)
             SettingsGroup {
+                Text(
+                    "Theme",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -170,6 +175,12 @@ fun AppSettingsScreen(
                         )
                     }
                 }
+                Text(
+                    "Layout",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -183,22 +194,9 @@ fun AppSettingsScreen(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LampRowMode.values().forEach { mode ->
-                        FilterChip(
-                            modifier = Modifier.weight(1f),
-                            selected = settings.lampRowMode == mode,
-                            onClick = { onUpdateSettings { it.copy(lampRowMode = mode) } },
-                            label = { Text(if (mode == LampRowMode.ORBS) "Lamp orbs" else "Plain list") }
-                        )
-                    }
-                }
 
                 ToggleRow(
-                    title = "Dynamic wallpaper accent (Material You)",
+                    title = "Match wallpaper colour",
                     checked = settings.dynamicColorEnabled,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(dynamicColorEnabled = v) } }
                 )
@@ -228,7 +226,7 @@ fun AppSettingsScreen(
                     onCheckedChange = { v -> onUpdateSettings { it.copy(lampFixed = v) } }
                 )
                 ToggleRow(
-                    title = "Real blur (off by default for 2 GB RAM)",
+                    title = "Enhanced blur",
                     checked = settings.realBlurEnabled,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(realBlurEnabled = v) } }
                 )

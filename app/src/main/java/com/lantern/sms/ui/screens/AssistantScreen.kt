@@ -403,7 +403,7 @@ fun AssistantScreen(
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (isErr) palette.danger else if (isUser) palette.textOnSent else palette.textOnAi
                                 )
-                                if (item.modelUsed.isNotBlank()) {
+                                if (showModels && item.modelUsed.isNotBlank()) {
                                     Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = buildString {
