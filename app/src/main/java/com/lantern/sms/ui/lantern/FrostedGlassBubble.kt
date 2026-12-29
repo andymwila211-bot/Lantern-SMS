@@ -1,5 +1,28 @@
 package com.lantern.sms.ui.lantern
 
+import kotlin.math.roundToInt
+import kotlin.math.hypot
+import kotlin.math.PI
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.Animatable
+import com.lantern.sms.data.local.BubbleMaterial
+import android.util.LruCache
 import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
 import androidx.compose.animation.core.Spring
@@ -72,6 +95,7 @@ fun FrostedGlassBubble(
     message: MessageEntity,
     lampPositionInRoot: Offset,
     reducedMotion: Boolean = false,
+    material: BubbleMaterial = BubbleMaterial.JELLY,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
@@ -80,6 +104,7 @@ fun FrostedGlassBubble(
     val isAi = message.source == MessageSource.AI_AUTO_REPLY
     val isAssistant = message.source == MessageSource.ASSISTANT_REQUEST
 
+    var sizePx by remember { mutableStateOf(IntSize.Zero) }
     var centerInRoot by remember { mutableStateOf(Offset.Zero) }
     var appeared by remember { mutableStateOf(reducedMotion) }
     LaunchedEffect(Unit) { appeared = true }
@@ -99,13 +124,34 @@ fun FrostedGlassBubble(
         else -> Triple(palette.receivedGlassBase, palette.receivedGlassEdge, palette.textOnReceived)
     }
 
-    val grainOffset = remember(message.id) { ((message.id * 17) % 64).toFloat() }
-    val edgeJitter = remember(message.id) { 0.88f + ((message.id % 5) * 0.05f) }
+    val solid = palette.highContrast
+    val ink = when {
+        solid -> textColor
+        material == BubbleMaterial.STAMP -> Color(0xFF241A10)
+        else -> Color(0xFFFFF4E6)
+    }
+    val carved = when {
+        solid || material == BubbleMaterial.STAMP -> null
+        material == BubbleMaterial.STONE -> Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, -1.5f), 1.5f)
+        material == BubbleMaterial.WOOD -> Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1.5f), 2f)
+        else -> Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 6f)
+    }
+    val labelColor = if (material == BubbleMaterial.STAMP && !solid) ink else ink.copy(alpha = 0.82f)
 
-    val glassPaint = remember {
-        android.graphics.Paint().apply {
-            shader = NoiseTextures.frostedGlassShader()
-            isAntiAlias = false
+    // how far the slab is pushed: springs overshoot, which is the wobble
+    val push = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val softness = when (material) {
+        BubbleMaterial.JELLY -> spring<Float>(dampingRatio = 0.28f, stiffness = 320f)
+        BubbleMaterial.STONE -> spring<Float>(dampingRatio = 1f, stiffness = 1400f)
+        BubbleMaterial.WOOD -> spring<Float>(dampingRatio = 0.55f, stiffness = 900f)
+        BubbleMaterial.STAMP -> spring<Float>(dampingRatio = 0.7f, stiffness = 500f)
+    }
+    LaunchedEffect(message.id) {
+        val justArrived = System.currentTimeMillis() - message.timestampMs < 5_000L
+        if (justArrived && !reducedMotion) {
+            push.snapTo(1f)
+            push.animateTo(0f, softness)
         }
     }
 
@@ -148,116 +194,82 @@ fun FrostedGlassBubble(
         Box(
             modifier = Modifier
                 .widthIn(min = 72.dp, max = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(440.dp))
+                .graphicsLayer {
+                    val p = if (reducedMotion) 0f else push.value
+                    when (material) {
+                        BubbleMaterial.JELLY -> { scaleX = 1f + p * 0.07f; scaleY = 1f - p * 0.12f }
+                        BubbleMaterial.STONE -> { translationY = p * 3f * density }
+                        BubbleMaterial.WOOD -> { rotationZ = p * if (isSent) -1.4f else 1.4f }
+                        BubbleMaterial.STAMP -> { translationY = -p * 4f * density; rotationZ = p * -2f }
+                    }
+                }
+                .pointerInput(material, reducedMotion) {
+                    if (reducedMotion) return@pointerInput
+                    detectTapGestures(onPress = {
+                        scope.launch { push.animateTo(1f, softness) }
+                        tryAwaitRelease()
+                        scope.launch { push.animateTo(0f, softness) }
+                    })
+                }
+                .onSizeChanged { sizePx = it }
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInRoot()
                     centerInRoot = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
                 }
         ) {
+            val density = LocalDensity.current.density
+            val dx = lampPositionInRoot.x - centerInRoot.x
+            val dy = lampPositionInRoot.y - centerInRoot.y
+            val angleStep = (atan2(dy, dx) / (PI.toFloat() / 6f)).roundToInt()
+            val reach = configuration.screenHeightDp * density * 0.85f
+            val litStep = ((1f - hypot(dx, dy) / reach).coerceIn(0.15f, 1f) * 4f).roundToInt()
+            val key = MaterialKey(material, sizePx.width, sizePx.height, (message.id % 97).toInt(), isSent, angleStep, litStep)
+
+            // the previous bitmap stays up while a new lighting step renders
+            val slab by produceState<ImageBitmap?>(initialValue = MaterialCache[key], key, solid) {
+                if (solid || key.width == 0) return@produceState
+                value = MaterialCache[key] ?: withContext(Dispatchers.Default) {
+                    val angle = key.angleStep * (PI.toFloat() / 6f)
+                    MaterialRenderer.render(
+                        MaterialRenderer.Spec(
+                            key.material, key.width, key.height, density, key.seed, key.sent,
+                            cos(angle), sin(angle), key.litStep / 4f, palette.lampCore.toArgb()
+                        )
+                    ).asImageBitmap().also { MaterialCache.put(key, it) }
+                }
+            }
+
             Canvas(modifier = Modifier.matchParentSize()) {
-                val radiusPx = 20.dp.toPx()
-                val cr = CornerRadius(radiusPx, radiusPx)
-
-                if (palette.highContrast) {
-                    drawRoundRect(color = baseColor, cornerRadius = cr)
-                    drawRoundRect(color = edgeColor, cornerRadius = cr, style = Stroke(width = 1.6f))
-                    return@Canvas
+                val image = slab
+                if (solid || image == null) {
+                    val cr = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                    drawRoundRect(color = if (solid) baseColor else baseColor.copy(alpha = 0.6f), cornerRadius = cr)
+                    if (solid) drawRoundRect(color = edgeColor, cornerRadius = cr, style = Stroke(width = 1.6f))
+                } else {
+                    val pad = MaterialRenderer.padding(density).toFloat()
+                    drawImage(
+                        image = image,
+                        dstOffset = IntOffset(-pad.toInt(), -pad.toInt()),
+                        dstSize = IntSize(size.width.toInt() + pad.toInt() * 2, size.height.toInt() + pad.toInt() * 2)
+                    )
                 }
-
-                // Compute angle from bubble center toward the lamp
-                val dx = lampPositionInRoot.x - centerInRoot.x
-                val dy = lampPositionInRoot.y - centerInRoot.y
-                val angle = atan2(dy, dx)
-                val reach = configuration.screenHeightDp.dp.toPx() * 0.85f
-                val lit = (1f - kotlin.math.hypot(dx, dy) / reach).coerceIn(0.12f, 1f)
-                val lx = cos(angle)
-                val ly = sin(angle)
-
-                // Soft shadow cast away from the lamp onto the scene floor
-                val shadowOffset = Offset(-lx * 5.5f, -ly * 6.5f + 3f)
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = if (palette.isLight) 0.14f else 0.36f),
-                    topLeft = shadowOffset,
-                    size = size,
-                    cornerRadius = cr
-                )
-
-                // Subtle far-side glow where light passes through the glass
-                drawRoundRect(
-                    color = edgeColor.copy(alpha = 0.08f * edgeJitter),
-                    topLeft = Offset(-lx * 2.5f, -ly * 2.5f),
-                    size = size,
-                    cornerRadius = cr
-                )
-
-                // Frosted glass body gradient oriented toward the lamp
-                val startPt = Offset(size.width * (0.5f + lx * 0.5f), size.height * (0.5f + ly * 0.5f))
-                val endPt = Offset(size.width * (0.5f - lx * 0.5f), size.height * (0.5f - ly * 0.5f))
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            baseColor.copy(alpha = (baseColor.alpha + 0.12f).coerceAtMost(0.95f)),
-                            baseColor,
-                            baseColor.copy(alpha = (baseColor.alpha - 0.10f).coerceAtLeast(0.55f))
-                        ),
-                        start = startPt,
-                        end = endPt
-                    ),
-                    cornerRadius = cr
-                )
-
-                // Cached frosted grain imperfection
-                drawIntoCanvas { canvas ->
-                    canvas.save()
-                    val path = android.graphics.Path().apply {
-                        addRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
-                    }
-                    canvas.nativeCanvas.clipPath(path)
-                    canvas.nativeCanvas.translate(grainOffset, grainOffset * 0.5f)
-                    glassPaint.alpha = if (palette.isLight) 20 else 28
-                    canvas.nativeCanvas.drawRect(-grainOffset, -grainOffset * 0.5f, size.width + 64f, size.height + 64f, glassPaint)
-                    canvas.restore()
-                }
-
-                // Sheen falling across the face nearest the lamp
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(palette.lampCore.copy(alpha = 0.16f * lit), Color.Transparent),
-                        start = startPt,
-                        end = Offset(size.width * 0.5f, size.height * 0.5f)
-                    ),
-                    cornerRadius = cr
-                )
-
-                // Thin bright bevel facing the lamp
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            edgeColor.copy(alpha = (0.85f * lit * edgeJitter).coerceAtMost(0.8f)),
-                            Color.Transparent
-                        ),
-                        start = startPt,
-                        end = endPt
-                    ),
-                    cornerRadius = cr,
-                    style = Stroke(width = 1.25f)
-                )
             }
 
             Column(
-                modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
                 if (isAi) {
                     Text(
                         text = "AI reply",
                         style = MaterialTheme.typography.labelSmall,
-                        color = palette.aiGlassEdge,
+                        color = labelColor,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
                 } else if (isAssistant) {
                     Text(
                         text = "Sent by assistant",
                         style = MaterialTheme.typography.labelSmall,
-                        color = palette.aiGlassEdge,
+                        color = labelColor,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
@@ -284,9 +296,11 @@ fun FrostedGlassBubble(
                     Text(
                         text = message.body,
                         style = MaterialTheme.typography.bodyLarge.copy(
-                            lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.06f
+                            lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.06f,
+                            shadow = carved,
+                            fontFamily = if (material == BubbleMaterial.STAMP) FontFamily.Serif else FontFamily.SansSerif
                         ),
-                        color = textColor
+                        color = ink
                     )
                 }
 
@@ -297,7 +311,7 @@ fun FrostedGlassBubble(
                     Text(
                         text = timeLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = textColor.copy(alpha = 0.70f)
+                        color = labelColor
                     )
                     if (statusLabel.isNotEmpty()) {
                         Spacer(Modifier.width(6.dp))
@@ -305,11 +319,30 @@ fun FrostedGlassBubble(
                             text = statusLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (message.status == MessageStatus.FAILED) palette.danger
-                            else textColor.copy(alpha = 0.72f)
+                            else labelColor
                         )
                     }
                 }
             }
         }
     }
+}
+
+private data class MaterialKey(
+    val material: BubbleMaterial,
+    val width: Int,
+    val height: Int,
+    val seed: Int,
+    val sent: Boolean,
+    val angleStep: Int,
+    val litStep: Int
+)
+
+/** Rendered slabs, capped at 16 MB for a 2 GB device. */
+private object MaterialCache {
+    private val cache = object : LruCache<MaterialKey, ImageBitmap>(16 * 1024) {
+        override fun sizeOf(key: MaterialKey, value: ImageBitmap) = value.width * value.height * 4 / 1024
+    }
+    operator fun get(key: MaterialKey): ImageBitmap? = cache.get(key)
+    fun put(key: MaterialKey, value: ImageBitmap) { cache.put(key, value) }
 }

@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.data.local.BubbleMaterial
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ColumnScope
@@ -172,6 +173,25 @@ fun AppSettingsScreen(
                             selected = settings.themeMode == mode,
                             onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
                             label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        )
+                    }
+                }
+                Text(
+                    "Bubble material",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BubbleMaterial.values().forEach { option ->
+                        FilterChip(
+                            modifier = Modifier.weight(1f),
+                            selected = settings.bubbleMaterial == option,
+                            onClick = { onUpdateSettings { it.copy(bubbleMaterial = option) } },
+                            label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) }
                         )
                     }
                 }

@@ -218,7 +218,8 @@ fun ConversationScreen(
                         FrostedGlassBubble(
                             message = msg,
                             lampPositionInRoot = rootLampCenter,
-                            reducedMotion = settings.reducedMotion
+                            reducedMotion = settings.reducedMotion,
+                            material = settings.bubbleMaterial
                         )
                     }
                 }
