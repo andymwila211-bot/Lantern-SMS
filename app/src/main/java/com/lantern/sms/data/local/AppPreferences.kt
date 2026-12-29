@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class ThemeMode { DARK, LIGHT, AUTO }
 enum class LayoutMode { AUTO, SINGLE_PANE, SPLIT_VIEW }
 enum class LampRowMode { ORBS, PLAIN_LIST }
+enum class BubbleMaterial { JELLY, STONE, WOOD, STAMP }
 
 data class AppSettingsState(
     val masterAutoReplyEnabled: Boolean = false,
@@ -33,6 +34,7 @@ data class AppSettingsState(
     val dustMotesEnabled: Boolean = true,
     val flickerEnabled: Boolean = true,
     val lampFixed: Boolean = false,
+    val bubbleMaterial: BubbleMaterial = BubbleMaterial.JELLY,
     val realBlurEnabled: Boolean = false,
     val highContrastMode: Boolean = false,
     val reducedMotion: Boolean = false,
@@ -96,6 +98,9 @@ class AppPreferences(private val context: Context) {
             dustMotesEnabled = prefs.getBoolean("dust_motes", true),
             flickerEnabled = prefs.getBoolean("flicker", true),
             lampFixed = prefs.getBoolean("lamp_fixed", false),
+            bubbleMaterial = runCatching {
+                BubbleMaterial.valueOf(prefs.getString("bubble_material", BubbleMaterial.JELLY.name)!!)
+            }.getOrDefault(BubbleMaterial.JELLY),
             realBlurEnabled = prefs.getBoolean("real_blur", false),
             highContrastMode = prefs.getBoolean("high_contrast", false),
             reducedMotion = prefs.getBoolean("reduced_motion", false),
@@ -136,6 +141,7 @@ class AppPreferences(private val context: Context) {
             .putBoolean("dust_motes", next.dustMotesEnabled)
             .putBoolean("flicker", next.flickerEnabled)
             .putBoolean("lamp_fixed", next.lampFixed)
+            .putString("bubble_material", next.bubbleMaterial.name)
             .putBoolean("real_blur", next.realBlurEnabled)
             .putBoolean("high_contrast", next.highContrastMode)
             .putBoolean("reduced_motion", next.reducedMotion)
