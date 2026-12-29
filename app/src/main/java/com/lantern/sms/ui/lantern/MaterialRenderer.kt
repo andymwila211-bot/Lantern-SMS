@@ -1,5 +1,12 @@
 package com.lantern.sms.ui.lantern
 
+import kotlin.math.ceil
+import android.text.TextPaint
+import android.text.StaticLayout
+import android.text.Layout
+import android.graphics.Typeface
+import android.graphics.Paint
+import android.graphics.Canvas
 import android.graphics.Bitmap
 import com.lantern.sms.data.local.BubbleMaterial
 import kotlin.math.abs
@@ -25,8 +32,50 @@ object MaterialRenderer {
         val lightX: Float,
         val lightY: Float,
         val lit: Float,
-        val lampColor: Int
+        val lampColor: Int,
+        /** Alpha mask of the words, same size as the slab. They are cut into or cast inside it. */
+        val lettering: Bitmap? = null
     )
+
+    /** Lays out the words; the slab takes its size from them. */
+    fun letter(body: String, footer: String, density: Float, fontScale: Float, maxWidth: Int, serif: Boolean): Bitmap {
+        val face = if (serif) Typeface.SERIF else Typeface.SANS_SERIF
+        val main = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 19f * density * fontScale
+            typeface = Typeface.create(face, Typeface.BOLD)
+            letterSpacing = 0.02f
+        }
+        val small = TextPaint(main).apply { textSize = 12.5f * density * fontScale }
+        val padX = (20 * density).toInt()
+        val padY = (15 * density).toInt()
+        val room = maxWidth - padX * 2
+        val wanted = max(Layout.getDesiredWidth(body, main), Layout.getDesiredWidth(footer, small))
+        val textWidth = min(room, ceil(wanted).toInt() + 1)
+        val top = StaticLayout.Builder.obtain(body, 0, body.length, main, textWidth).setLineSpacing(0f, 1.08f).build()
+        val bottom = StaticLayout.Builder.obtain(footer, 0, footer.length, small, textWidth).build()
+        val gap = (5 * density).toInt()
+        val mask = Bitmap.createBitmap(
+            textWidth + padX * 2, top.height + gap + bottom.height + padY * 2, Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(mask)
+        canvas.translate(padX.toFloat(), padY.toFloat())
+        top.draw(canvas)
+        canvas.translate(0f, (top.height + gap).toFloat())
+        bottom.draw(canvas)
+        return mask
+    }
+
+    private fun soften(src: FloatArray, w: Int, h: Int): FloatArray {
+        val out = FloatArray(src.size)
+        for (j in 0 until h) for (i in 0 until w) {
+            var sum = 0f
+            for (dj in -1..1) for (di in -1..1) {
+                sum += src[min(h - 1, max(0, j + dj)) * w + min(w - 1, max(0, i + di))]
+            }
+            out[j * w + i] = sum / 9f
+        }
+        return out
+    }
 
     fun padding(density: Float): Int = (14 * density).toInt()
 
@@ -105,8 +154,12 @@ object MaterialRenderer {
     }
 
     private fun grain(spec: Spec, x: Float, y: Float): Float {
-        val warp = fbm(x / 70f, y / 22f, spec.seed + 11) * 26f
-        val ring = sin((y + warp) * 0.95f) * 0.5f + 0.5f
+        val cx = -40f - (spec.seed % 60)
+        val cy = 90f + (spec.seed % 37)
+        val dx = (x - cx) * 0.34f
+        val dy = y - cy
+        val radius = sqrt(dx * dx + dy * dy) + fbm(x / 46f, y / 17f, spec.seed + 11) * 9f
+        val ring = sin(radius * 1.15f) * 0.5f + 0.5f
         return ring * ring * ring
     }
 
@@ -127,6 +180,31 @@ object MaterialRenderer {
             dist[j * bw + i] = d
             z[j * bw + i] = relief(spec, x, y, d)
         }
+
+        val ink = FloatArray(bw * bh)
+        spec.lettering?.let { mask ->
+            val pixels = IntArray(mask.width * mask.height)
+            mask.getPixels(pixels, 0, mask.width, 0, 0, mask.width, mask.height)
+            for (j in 0 until min(mask.height, spec.height)) for (i in 0 until min(mask.width, spec.width)) {
+                ink[(j + pad) * bw + i + pad] = (pixels[j * mask.width + i] ushr 24) / 255f
+            }
+        }
+        val cut = soften(ink, bw, bh)
+        val depth = when (spec.material) {
+            BubbleMaterial.JELLY -> 1.8f
+            BubbleMaterial.STONE -> -3.2f
+            BubbleMaterial.WOOD -> -3f
+            BubbleMaterial.STAMP -> -1f
+        }
+        for (k in z.indices) if (cut[k] > 0f) z[k] = z[k] * (1f - cut[k] * 0.6f) + cut[k] * (depth + z[k] * 0.6f)
+
+        val thickness = when (spec.material) {
+            BubbleMaterial.JELLY -> 7f
+            BubbleMaterial.STONE -> 8f
+            BubbleMaterial.WOOD -> 8f
+            BubbleMaterial.STAMP -> 2f
+        }
+        val side = (thickness * spec.density).toInt()
 
         val len = sqrt(spec.lightX * spec.lightX + spec.lightY * spec.lightY).takeIf { it > 0.001f } ?: 1f
         var lx = spec.lightX / len * 0.62f
@@ -162,8 +240,16 @@ object MaterialRenderer {
             val sj = j - shadowY
             if (si in 0 until bw && sj in 0 until bh) shadow = clamp((5f - dist[sj * bw + si]) / 10f) * 0.55f
 
+            // the visible front face of the slab, below its top surface
+            var wall = 0
+            if (cover < 1f) {
+                var k = 1
+                while (k <= side && !(j - k >= 0 && dist[(j - k) * bw + i] < 0f)) k++
+                if (k <= side) wall = k
+            }
             if (cover <= 0f) {
-                out[at] = (shadow * 255).toInt() shl 24
+                out[at] = if (wall > 0) wallColour(spec, (i - pad) * px, wall / spec.density, thickness)
+                else (shadow * 255).toInt() shl 24
                 continue
             }
 
@@ -238,12 +324,40 @@ object MaterialRenderer {
                 }
             }
 
-            val light = if (spec.material == BubbleMaterial.STAMP) 0.62f + 0.51f * diffuse else shade
+            // inside the letters you see the material's own inner layer
+            val word = ink[at]
+            if (word > 0f) {
+                var ir: Float
+                var ig: Float
+                var ib: Float
+                when (spec.material) {
+                    BubbleMaterial.JELLY -> { ir = 255f; ig = 240f; ib = 216f }
+                    BubbleMaterial.STONE -> {
+                        val grit = (noise(x / 1.3f, y / 1.3f, s + 12) - 0.5f) * 30f
+                        ir = 236f + grit; ig = 228f + grit; ib = 212f + grit
+                    }
+                    BubbleMaterial.WOOD -> {
+                        val ring = 1f - grain(spec, x, y) * 0.16f
+                        ir = 250f * ring; ig = 214f * ring; ib = 160f * ring
+                    }
+                    BubbleMaterial.STAMP -> { ir = 34f; ig = 22f; ib = 14f }
+                }
+                r += (ir - r) * word; g += (ig - g) * word; b += (ib - b) * word
+            }
+
+            val light = if (word > 0.4f && spec.material != BubbleMaterial.STAMP) 0.86f + 0.2f * diffuse
+                else if (spec.material == BubbleMaterial.STAMP) 0.62f + 0.51f * diffuse else shade
             r = min(255f, r * light * tintR * exposure + gloss)
             g = min(255f, g * light * tintG * exposure + gloss)
             b = min(255f, b * light * tintB * exposure + gloss)
 
-            val bodyA = cover * alpha
+            if (wall > 0) {
+                val under = wallColour(spec, x, wall / spec.density, thickness)
+                r = r * cover + ((under shr 16) and 0xFF) * (1f - cover)
+                g = g * cover + ((under shr 8) and 0xFF) * (1f - cover)
+                b = b * cover + (under and 0xFF) * (1f - cover)
+            }
+            val bodyA = if (wall > 0) 1f else cover * alpha
             val a = bodyA + shadow * (1f - bodyA)
             val mix = if (a > 0f) bodyA / a else 0f
             out[at] = ((a * 255).toInt() shl 24) or
@@ -252,5 +366,32 @@ object MaterialRenderer {
                 (b * mix).toInt()
         }
         return Bitmap.createBitmap(out, bw, bh, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun wallColour(spec: Spec, x: Float, depth: Float, thickness: Float): Int {
+        var r: Float
+        var g: Float
+        var b: Float
+        when (spec.material) {
+            BubbleMaterial.JELLY -> if (spec.sent) { r = 112f; g = 48f; b = 8f } else { r = 16f; g = 52f; b = 84f }
+            BubbleMaterial.STONE -> {
+                if (spec.sent) { r = 66f; g = 48f; b = 34f } else { r = 38f; g = 43f; b = 52f }
+                val rough = (noise(x / 3f, depth / 2f, spec.seed + 13) - 0.5f) * 30f
+                r += rough; g += rough; b += rough
+            }
+            BubbleMaterial.WOOD -> {
+                // cut edge: stacked growth layers
+                val layer = sin(depth * 2.4f + noise(x / 14f, depth / 3f, spec.seed + 14) * 3f) * 0.5f + 0.5f
+                if (spec.sent) { r = 86f; g = 48f; b = 22f } else { r = 62f; g = 54f; b = 45f }
+                val tone = 0.7f + layer * 0.55f
+                r *= tone; g *= tone; b *= tone
+            }
+            BubbleMaterial.STAMP -> { r = 120f; g = 106f; b = 84f }
+        }
+        val fall = 1f - depth / thickness * 0.45f
+        val red = min(255f, max(0f, r * fall)).toInt()
+        val green = min(255f, max(0f, g * fall)).toInt()
+        val blue = min(255f, max(0f, b * fall)).toInt()
+        return (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
     }
 }

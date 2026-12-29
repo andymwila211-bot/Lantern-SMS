@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.lantern
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 import kotlin.math.hypot
 import kotlin.math.PI
@@ -185,6 +187,26 @@ fun FrostedGlassBubble(
         else -> ""
     }
 
+    // Carved rendering for plain text; photos, colour emoji, very long texts and
+    // high-contrast mode keep the ordinary text path so nothing becomes unreadable.
+    val carveable = !palette.highContrast && attachmentModel == null && message.body.isNotBlank() &&
+        message.body.length <= 500 && message.body.codePoints().noneMatch {
+            Character.getType(it) == Character.OTHER_SYMBOL.toInt()
+        }
+    val screenDensity = LocalDensity.current
+    val footer = listOf(
+        when { isAi -> "AI reply"; isAssistant -> "Sent by assistant"; else -> "" },
+        timeLabel,
+        statusLabel
+    ).filter { it.isNotEmpty() }.joinToString("  ·  ")
+    val lettering = remember(message.body, footer, material, carveable, screenDensity, configuration.screenWidthDp) {
+        if (!carveable) null else MaterialRenderer.letter(
+            message.body, footer, screenDensity.density, screenDensity.fontScale,
+            ((configuration.screenWidthDp * 0.76f).coerceAtMost(460f) * screenDensity.density).toInt(),
+            material == BubbleMaterial.STAMP
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -193,7 +215,14 @@ fun FrostedGlassBubble(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(min = 72.dp, max = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(440.dp))
+                .padding(bottom = 8.dp)
+                .then(
+                    if (lettering == null) Modifier.widthIn(min = 72.dp, max = (configuration.screenWidthDp * 0.72f).dp.coerceAtMost(440.dp))
+                    else with(screenDensity) { Modifier.size(lettering.width.toDp(), lettering.height.toDp()) }
+                )
+                .semantics(mergeDescendants = true) {
+                    if (lettering != null) contentDescription = "${message.body}. $footer"
+                }
                 .graphicsLayer {
                     val p = if (reducedMotion) 0f else push.value
                     when (material) {
@@ -223,7 +252,7 @@ fun FrostedGlassBubble(
             val angleStep = (atan2(dy, dx) / (PI.toFloat() / 6f)).roundToInt()
             val reach = configuration.screenHeightDp * density * 0.85f
             val litStep = ((1f - hypot(dx, dy) / reach).coerceIn(0.15f, 1f) * 4f).roundToInt()
-            val key = MaterialKey(material, sizePx.width, sizePx.height, (message.id % 97).toInt(), isSent, angleStep, litStep)
+            val key = MaterialKey(material, sizePx.width, sizePx.height, (message.id % 97).toInt(), isSent, angleStep, litStep, message.body + footer)
 
             // the previous bitmap stays up while a new lighting step renders
             val slab by produceState<ImageBitmap?>(initialValue = MaterialCache[key], key, solid) {
@@ -233,7 +262,7 @@ fun FrostedGlassBubble(
                     MaterialRenderer.render(
                         MaterialRenderer.Spec(
                             key.material, key.width, key.height, density, key.seed, key.sent,
-                            cos(angle), sin(angle), key.litStep / 4f, palette.lampCore.toArgb()
+                            cos(angle), sin(angle), key.litStep / 4f, palette.lampCore.toArgb(), lettering
                         )
                     ).asImageBitmap().also { MaterialCache.put(key, it) }
                 }
@@ -255,7 +284,7 @@ fun FrostedGlassBubble(
                 }
             }
 
-            Column(
+            if (lettering == null) Column(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
                 if (isAi) {
@@ -335,7 +364,8 @@ private data class MaterialKey(
     val seed: Int,
     val sent: Boolean,
     val angleStep: Int,
-    val litStep: Int
+    val litStep: Int,
+    val words: String
 )
 
 /** Rendered slabs, capped at 16 MB for a 2 GB device. */
