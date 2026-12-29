@@ -27,14 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.PlayCircle
+import com.lantern.sms.ui.components.GlassIconButton
+import compose.icons.TablerIcons
+import compose.icons.tablericons.ArrowLeft
+import compose.icons.tablericons.PlayerPause
+import compose.icons.tablericons.PlayerPlay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,36 +115,32 @@ fun HangingLampHeader(
     ) {
         // Optional subtle back button on compact single-pane view
         if (showBackButton && onBack != null) {
-            IconButton(
+            GlassIconButton(
+                icon = TablerIcons.ArrowLeft,
+                contentDescription = "Back to conversations",
                 onClick = onBack,
+                size = 42.dp,
+                iconSize = 19.dp,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 18.dp)
-                    .size(48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to conversations",
-                    tint = palette.textPrimary
-                )
-            }
+                    .padding(top = 18.dp, start = 4.dp)
+            )
         }
 
         // Optional pause/resume auto-reply action for this thread
         if (isPaused != null && onTogglePause != null) {
-            IconButton(
+            GlassIconButton(
+                icon = if (isPaused) TablerIcons.PlayerPlay else TablerIcons.PlayerPause,
+                contentDescription = if (isPaused) "Resume auto-reply for this conversation" else "Pause auto-reply for this conversation",
+                tint = if (isPaused) palette.lampAmber else palette.textSecondary,
+                accentTint = if (isPaused) palette.lampAmber else null,
                 onClick = onTogglePause,
+                size = 42.dp,
+                iconSize = 18.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 18.dp)
-                    .size(48.dp)
-            ) {
-                Icon(
-                    imageVector = if (isPaused) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle,
-                    contentDescription = if (isPaused) "Resume auto-reply for this conversation" else "Pause auto-reply for this conversation",
-                    tint = if (isPaused) palette.lampAmber else palette.textSecondary
-                )
-            }
+                    .padding(top = 18.dp, end = 4.dp)
+            )
         }
 
         Column(

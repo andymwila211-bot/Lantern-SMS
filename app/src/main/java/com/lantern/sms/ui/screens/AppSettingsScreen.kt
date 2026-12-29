@@ -11,15 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -28,13 +25,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
 import com.lantern.sms.data.local.LampRowMode
 import com.lantern.sms.data.local.LayoutMode
 import com.lantern.sms.data.local.ThemeMode
+import com.lantern.sms.ui.components.GlassIconButton
+import com.lantern.sms.ui.components.GlassSectionHeader
+import com.lantern.sms.ui.components.GlassSurface
 import com.lantern.sms.ui.theme.LocalLanternPalette
+import compose.icons.TablerIcons
+import compose.icons.tablericons.ArrowLeft
+import compose.icons.tablericons.ChevronRight
+import compose.icons.tablericons.Palette
+import compose.icons.tablericons.ShieldCheck
+import compose.icons.tablericons.Stars
+import compose.icons.tablericons.Volume
 
 @Composable
 fun AppSettingsScreen(
@@ -58,15 +65,20 @@ fun AppSettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = palette.textPrimary)
-            }
+            GlassIconButton(
+                icon = TablerIcons.ArrowLeft,
+                contentDescription = "Back",
+                onClick = onBack,
+                size = 42.dp,
+                iconSize = 19.dp
+            )
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = "Settings",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 color = palette.textPrimary
             )
         }
@@ -76,10 +88,10 @@ fun AppSettingsScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Auto-reply master control
-            SectionHeading("Auto-reply")
+            SectionHeading("Auto-reply", TablerIcons.Stars)
             ToggleRow(
                 title = "Master auto-reply switch",
                 subtitle = if (settings.masterAutoReplyEnabled) "Active for allow-listed contacts" else "Off",
@@ -105,7 +117,7 @@ fun AppSettingsScreen(
             NavRow("Activity log", "Sent, failed, and skipped auto-replies", onOpenActivityLog)
             NavRow("Analytics & ML", "On-device Rust insights and recommendations", onOpenAnalytics)
 
-            SectionHeading("Personal assistant")
+            SectionHeading("Personal assistant", TablerIcons.Stars)
             ToggleRow(
                 title = "Limit assistant to allow-listed contacts",
                 checked = settings.assistantAllowListOnly,
@@ -122,7 +134,7 @@ fun AppSettingsScreen(
                 onCheckedChange = { v -> onUpdateSettings { it.copy(assistantTtsEnabled = v) } }
             )
 
-            SectionHeading("Security")
+            SectionHeading("Security", TablerIcons.ShieldCheck)
             ToggleRow(
                 title = "App lock (Biometric / PIN)",
                 checked = settings.appLockEnabled,
@@ -134,7 +146,7 @@ fun AppSettingsScreen(
                 onOpenDiagnostics
             )
 
-            SectionHeading("Lantern scene & display")
+            SectionHeading("Lantern scene & display", TablerIcons.Palette)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.values().forEach { mode ->
                     FilterChip(
@@ -211,7 +223,7 @@ fun AppSettingsScreen(
                 onCheckedChange = { v -> onUpdateSettings { it.copy(reducedMotion = v) } }
             )
 
-            SectionHeading("Sound & haptics")
+            SectionHeading("Sound & haptics", TablerIcons.Volume)
             ToggleRow(
                 title = "Lantern sounds",
                 checked = settings.soundEnabled,
@@ -239,13 +251,11 @@ fun AppSettingsScreen(
 }
 
 @Composable
-private fun SectionHeading(text: String) {
-    val palette = LocalLanternPalette.current
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        color = palette.lampAmber,
-        modifier = Modifier.padding(top = 8.dp)
+private fun SectionHeading(text: String, icon: ImageVector? = null) {
+    GlassSectionHeader(
+        title = text,
+        icon = icon,
+        modifier = Modifier.padding(top = 10.dp)
     )
 }
 
@@ -257,40 +267,52 @@ private fun ToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val palette = LocalLanternPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.surfaceElevated)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 15.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                }
             }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
 private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
     val palette = LocalLanternPalette.current
-    Row(
+    GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.surfaceElevated)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+            }
+            Icon(
+                imageVector = TablerIcons.ChevronRight,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
         }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textSecondary)
     }
 }
