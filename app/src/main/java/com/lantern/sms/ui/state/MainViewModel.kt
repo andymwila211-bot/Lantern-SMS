@@ -147,6 +147,7 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
 
     fun importExistingHistoryIfNeeded() {
         viewModelScope.launch {
+            app.historyImporter.removeDuplicates()
             if (!app.preferences.state.value.historyImported) {
                 val count = app.historyImporter.importIfPermitted()
                 app.preferences.update { it.copy(historyImported = true) }

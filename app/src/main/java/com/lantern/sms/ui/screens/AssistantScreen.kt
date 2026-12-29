@@ -1,5 +1,10 @@
 package com.lantern.sms.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.Manifest
@@ -394,7 +399,7 @@ fun AssistantScreen(
                                     Spacer(Modifier.height(3.dp))
                                 }
                                 Text(
-                                    text = item.content,
+                                    text = boldMarkdown(item.content),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (isErr) palette.danger else if (isUser) palette.textOnSent else palette.textOnAi
                                 )
@@ -452,5 +457,12 @@ fun AssistantScreen(
             onConfirm = onConfirmTool,
             onCancel = onCancelTool
         )
+    }
+}
+
+private fun boldMarkdown(source: String): AnnotatedString = buildAnnotatedString {
+    source.split("**").forEachIndexed { index, part ->
+        if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part) }
+        else append(part)
     }
 }

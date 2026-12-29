@@ -1,5 +1,7 @@
 package com.lantern.sms.data.provider
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -24,7 +26,13 @@ class SmsHistoryImporter(
     private val db: LanternDatabase,
     private val contacts: ContactResolver
 ) {
-    suspend fun importIfPermitted(maxMessages: Int = 1500): Int = withContext(Dispatchers.IO) {
+    private val importLock = Mutex()
+
+    suspend fun removeDuplicates(): Int = importLock.withLock { db.messageDao().deleteDuplicateImports() }
+
+    suspend fun importIfPermitted(maxMessages: Int = 1500): Int = importLock.withLock { importLocked(maxMessages) }
+
+    private suspend fun importLocked(maxMessages: Int): Int = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) {

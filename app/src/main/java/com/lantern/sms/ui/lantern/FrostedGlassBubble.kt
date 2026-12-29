@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.lantern
 
+import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -145,7 +146,7 @@ fun FrostedGlassBubble(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(min = 72.dp, max = 300.dp)
+                .widthIn(min = 72.dp, max = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(440.dp))
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInRoot()
                     centerInRoot = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)

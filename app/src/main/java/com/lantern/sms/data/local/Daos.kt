@@ -91,6 +91,13 @@ interface MessageDao {
     @Query("UPDATE messages SET isRead = 1 WHERE threadId = :threadId AND isRead = 0")
     suspend fun markThreadRead(threadId: Long)
 
+    @Query(
+        "DELETE FROM messages WHERE providerMessageId IS NOT NULL AND id NOT IN " +
+            "(SELECT MIN(id) FROM messages WHERE providerMessageId IS NOT NULL " +
+            "GROUP BY providerMessageId, isMms)"
+    )
+    suspend fun deleteDuplicateImports(): Int
+
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun countAll(): Int
 }

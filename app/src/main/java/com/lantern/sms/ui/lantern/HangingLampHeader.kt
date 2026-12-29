@@ -97,7 +97,7 @@ fun HangingLampHeader(
     var detached by remember { mutableStateOf(false) }
     val lampOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val statusTop = WindowInsets.statusBars.getTop(density)
-    val restingY = with(density) { 83.dp.toPx() } + statusTop
+    val restingY = with(density) { 69.dp.toPx() } + statusTop
     val maxX = with(density) { 180.dp.toPx() }
     val maxY = with(density) { 360.dp.toPx() }
 
@@ -191,7 +191,7 @@ fun HangingLampHeader(
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lampOffset.value.x.roundToInt(), lampOffset.value.y.roundToInt()) }
-                    .size(width = 72.dp, height = 92.dp)
+                    .size(width = 56.dp, height = 72.dp)
                     .semantics {
                         contentDescription = "Conversation lamp for $title. Double tap to detach and drag."
                     }
@@ -254,7 +254,7 @@ fun HangingLampHeader(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(width = 72.dp, height = 92.dp)) {
+                Canvas(modifier = Modifier.size(width = 56.dp, height = 72.dp)) {
                     drawLantern(
                         glow = lampColor,
                         core = palette.lampCore,
@@ -272,7 +272,7 @@ fun HangingLampHeader(
                 }
 
                 Text(
-                    modifier = Modifier.offset(y = 9.dp),
+                    modifier = Modifier.offset(y = 7.dp),
                     text = initial,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = if (palette.isLight) Color(0xFF231608) else Color(0xFF1D1307)
