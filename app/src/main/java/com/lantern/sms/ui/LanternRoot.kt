@@ -1,5 +1,8 @@
 package com.lantern.sms.ui
 
+import androidx.compose.foundation.layout.systemBarsPadding
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -110,10 +113,12 @@ fun LanternRoot(
         if (hasSmsPermissions) mainVm.importExistingHistoryIfNeeded()
     }
 
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val useSplitView = when (settings.layoutMode) {
         LayoutMode.SINGLE_PANE -> false
         LayoutMode.SPLIT_VIEW -> true
-        LayoutMode.AUTO -> windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
+        LayoutMode.AUTO -> windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded ||
+            (isLandscape && windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact)
     }
 
     LanternTheme(
@@ -133,7 +138,10 @@ fun LanternRoot(
             return@LanternTheme
         }
 
-        Box(modifier = Modifier.fillMaxSize().background(palette.sceneBackground)) {
+        val insetModifier =
+            if (route == LanternRoute.HOME || route == LanternRoute.ASSISTANT) Modifier
+            else Modifier.systemBarsPadding()
+        Box(modifier = Modifier.fillMaxSize().background(palette.sceneBackground).then(insetModifier)) {
             when (route) {
                 LanternRoute.ASSISTANT -> AssistantScreen(
                     history = assistantHistory,

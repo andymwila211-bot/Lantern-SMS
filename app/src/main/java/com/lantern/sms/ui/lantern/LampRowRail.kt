@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.lantern
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -190,6 +192,8 @@ fun VerticalLampRail(
             .width(80.dp)
             .fillMaxHeight()
             .background(palette.surfaceDim.copy(alpha = if (palette.highContrast) 1f else 0.72f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

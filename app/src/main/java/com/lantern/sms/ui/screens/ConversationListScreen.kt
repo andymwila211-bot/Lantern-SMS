@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.screens
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,7 +83,7 @@ fun ConversationListScreen(
     val shelf = conversations.filter { it.threadId in allowListedIds }
     val others = conversations.filter { it.threadId !in allowListedIds }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Minimal scene header without heavy chrome
             Row(

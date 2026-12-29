@@ -1,5 +1,13 @@
 package com.lantern.sms.ui.lantern
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -89,11 +97,12 @@ fun HangingLampHeader(
 
     var detached by remember { mutableStateOf(false) }
     val lampOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    val restingY = with(density) { 46.dp.toPx() }
+    val statusTop = WindowInsets.statusBars.getTop(density)
+    val restingY = with(density) { 83.dp.toPx() } + statusTop
     val maxX = with(density) { 180.dp.toPx() }
     val maxY = with(density) { 360.dp.toPx() }
 
-    LaunchedEffect(lampOffset.value, restingY) {
+    LaunchedEffect(lampOffset.value, restingY, statusTop) {
         onLampCenterChanged(Offset(lampOffset.value.x, restingY + lampOffset.value.y))
     }
 
@@ -102,6 +111,7 @@ fun HangingLampHeader(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         // Optional subtle back button on compact single-pane view
@@ -186,7 +196,7 @@ fun HangingLampHeader(
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lampOffset.value.x.roundToInt(), lampOffset.value.y.roundToInt()) }
-                    .size(64.dp)
+                    .size(width = 72.dp, height = 92.dp)
                     .semantics {
                         contentDescription = "Conversation lamp for $title. Double tap to detach and drag."
                     }
@@ -249,33 +259,12 @@ fun HangingLampHeader(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(64.dp)) {
-                    val c = center
-                    val f = flameIntensity.coerceIn(0.25f, 1.2f)
-                    // Outer soft halo
-                    if (!palette.highContrast) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                0.0f to lampColor.copy(alpha = 0.55f * f),
-                                0.55f to lampColor.copy(alpha = 0.16f * f),
-                                1.0f to Color.Transparent,
-                                center = c,
-                                radius = size.minDimension * 0.5f
-                            ),
-                            radius = size.minDimension * 0.5f
-                        )
-                    }
-                    // Glass orb body
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to palette.lampCore.copy(alpha = 0.96f * f.coerceAtLeast(0.55f)),
-                            0.48f to lampColor.copy(alpha = 0.92f * f.coerceAtLeast(0.5f)),
-                            0.90f to lampColor.copy(alpha = 0.68f),
-                            1.0f to Color(0xFF1E1A15).copy(alpha = 0.45f),
-                            center = Offset(c.x - 4f, c.y - 5f),
-                            radius = size.minDimension * 0.36f
-                        ),
-                        radius = size.minDimension * 0.36f
+                Canvas(modifier = Modifier.size(width = 72.dp, height = 92.dp)) {
+                    drawLantern(
+                        glow = lampColor,
+                        core = palette.lampCore,
+                        flame = flameIntensity.coerceIn(0.25f, 1.2f),
+                        halo = !palette.highContrast
                     )
                 }
 
@@ -288,6 +277,7 @@ fun HangingLampHeader(
                 }
 
                 Text(
+                    modifier = Modifier.offset(y = 9.dp),
                     text = initial,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = if (palette.isLight) Color(0xFF231608) else Color(0xFF1D1307)
@@ -314,4 +304,61 @@ fun HangingLampHeader(
             Spacer(Modifier.height(6.dp))
         }
     }
+}
+
+/** Brass lantern: ring, domed cap, tapered glass lit from inside, ribs and foot. */
+private fun DrawScope.drawLantern(glow: Color, core: Color, flame: Float, halo: Boolean) {
+    val w = size.width
+    val h = size.height
+    val brassLight = Color(0xFFB08A52)
+    val brassDark = Color(0xFF2E2114)
+    val brass = Brush.horizontalGradient(listOf(brassDark, brassLight, brassDark), 0f, w)
+    val flameCenter = Offset(w * 0.5f, h * 0.6f)
+
+    if (halo) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(glow.copy(alpha = 0.5f * flame.coerceAtMost(1f)), Color.Transparent),
+                center = flameCenter, radius = w * 1.1f
+            ),
+            radius = w * 1.1f, center = flameCenter
+        )
+    }
+
+    drawCircle(brass, radius = w * 0.09f, center = Offset(w * 0.5f, h * 0.08f), style = Stroke(w * 0.035f))
+
+    val cap = Path().apply {
+        moveTo(w * 0.18f, h * 0.30f)
+        cubicTo(w * 0.24f, h * 0.18f, w * 0.40f, h * 0.20f, w * 0.44f, h * 0.13f)
+        lineTo(w * 0.56f, h * 0.13f)
+        cubicTo(w * 0.60f, h * 0.20f, w * 0.76f, h * 0.18f, w * 0.82f, h * 0.30f)
+        close()
+    }
+    drawPath(cap, brass)
+
+    val glass = Path().apply {
+        moveTo(w * 0.25f, h * 0.31f)
+        lineTo(w * 0.75f, h * 0.31f)
+        cubicTo(w * 0.90f, h * 0.48f, w * 0.82f, h * 0.70f, w * 0.68f, h * 0.84f)
+        lineTo(w * 0.32f, h * 0.84f)
+        cubicTo(w * 0.18f, h * 0.70f, w * 0.10f, h * 0.48f, w * 0.25f, h * 0.31f)
+        close()
+    }
+    drawPath(
+        glass,
+        Brush.radialGradient(
+            0f to core,
+            0.35f to glow.copy(alpha = 0.95f),
+            1f to glow.copy(alpha = 0.28f),
+            center = flameCenter, radius = w * 0.55f * flame.coerceAtLeast(0.6f)
+        )
+    )
+
+    listOf(0.37f, 0.63f).forEach { x ->
+        drawLine(brassDark.copy(alpha = 0.75f), Offset(w * x, h * 0.31f), Offset(w * x, h * 0.84f), w * 0.022f)
+    }
+    drawPath(glass, brass, style = Stroke(w * 0.035f))
+    drawRoundRect(brass, Offset(w * 0.15f, h * 0.29f), Size(w * 0.70f, h * 0.035f), CornerRadius(4f, 4f))
+    drawRoundRect(brass, Offset(w * 0.27f, h * 0.83f), Size(w * 0.46f, h * 0.07f), CornerRadius(5f, 5f))
+    drawCircle(brass, radius = w * 0.045f, center = Offset(w * 0.5f, h * 0.93f))
 }

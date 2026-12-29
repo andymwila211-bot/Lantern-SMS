@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.screens
 
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -101,6 +103,7 @@ fun AssistantScreen(
     val context = LocalContext.current
 
     var draft by remember { mutableStateOf("") }
+    var showModels by remember { mutableStateOf(false) }
     var sttStatusMessage by remember { mutableStateOf<String?>(null) }
     var lampOffset by remember { mutableStateOf(Offset(0f, 120f)) }
     var sceneWidth by remember { mutableStateOf(600f) }
@@ -243,6 +246,7 @@ fun AssistantScreen(
                     onClick = onClearHistory,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .statusBarsPadding()
                         .padding(top = 18.dp, end = 8.dp)
                         .size(48.dp)
                 ) {
@@ -254,43 +258,55 @@ fun AssistantScreen(
                 }
             }
 
-            // Gemini model tier & High Thinking controls
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MODEL_TIERS.forEach { (modelId, label) ->
-                    FilterChip(
-                        selected = settings.assistantModelOverride == modelId && !settings.assistantHighThinking,
-                        onClick = {
-                            onToggleHighThinking(false)
-                            onUpdateModelOverride(modelId)
-                        },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            TextButton(
+                onClick = { showModels = !showModels },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
                 Text(
-                    text = "Deep thinking (gemini-4-carbon, HIGH)",
+                    text = if (showModels) "Hide model options" else "Model options",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (settings.assistantHighThinking) palette.aiGlassEdge else palette.textSecondary
+                    color = palette.textSecondary
                 )
-                Switch(
-                    checked = settings.assistantHighThinking,
-                    onCheckedChange = onToggleHighThinking
-                )
+            }
+            if (showModels) {
+                // Gemini model tier & High Thinking controls
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MODEL_TIERS.forEach { (modelId, label) ->
+                        FilterChip(
+                            selected = settings.assistantModelOverride == modelId && !settings.assistantHighThinking,
+                            onClick = {
+                                onToggleHighThinking(false)
+                                onUpdateModelOverride(modelId)
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Deep thinking (gemini-4-carbon, HIGH)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (settings.assistantHighThinking) palette.aiGlassEdge else palette.textSecondary
+                    )
+                    Switch(
+                        checked = settings.assistantHighThinking,
+                        onCheckedChange = onToggleHighThinking
+                    )
+                }
             }
 
             if (!sttAvailable && settings.assistantSpeechInputEnabled) {
