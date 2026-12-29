@@ -14,16 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -34,13 +32,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.LanternApp
 import com.lantern.sms.diagnostics.CrashReporter
+import com.lantern.sms.ui.components.GlassIconButton
+import com.lantern.sms.ui.components.GlassSectionHeader
+import com.lantern.sms.ui.components.GlassSurface
 import com.lantern.sms.ui.theme.LocalLanternPalette
+import compose.icons.TablerIcons
+import compose.icons.tablericons.AlertTriangle
+import compose.icons.tablericons.ArrowLeft
+import compose.icons.tablericons.Copy
+import compose.icons.tablericons.Refresh
+import compose.icons.tablericons.ShieldCheck
+import compose.icons.tablericons.Trash
 
 @Composable
 fun DiagnosticsScreen(
@@ -65,15 +72,20 @@ fun DiagnosticsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = palette.textPrimary)
-            }
+            GlassIconButton(
+                icon = TablerIcons.ArrowLeft,
+                contentDescription = "Back",
+                onClick = onBack,
+                size = 42.dp,
+                iconSize = 19.dp
+            )
+            Spacer(Modifier.width(12.dp))
             Text(
-                text = "Diagnostics & error log",
-                style = MaterialTheme.typography.titleLarge,
+                text = "Diagnostics",
+                style = MaterialTheme.typography.headlineMedium,
                 color = palette.textPrimary
             )
         }
@@ -83,7 +95,7 @@ fun DiagnosticsScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
@@ -92,13 +104,16 @@ fun DiagnosticsScreen(
                         cm?.setPrimaryClip(ClipData.newPlainText("Lantern SMS Diagnostics", fullReport))
                         Toast.makeText(context, "Full report copied", Toast.LENGTH_SHORT).show()
                     },
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.lampAmber,
                         contentColor = palette.sceneBackground
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Copy full report")
+                    Icon(TablerIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy report", style = MaterialTheme.typography.labelLarge)
                 }
 
                 OutlinedButton(
@@ -109,9 +124,12 @@ fun DiagnosticsScreen(
                         onLogsCleared()
                         Toast.makeText(context, "Logs cleared", Toast.LENGTH_SHORT).show()
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Clear logs")
+                    Icon(TablerIcons.Trash, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Clear logs", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
@@ -123,66 +141,68 @@ fun DiagnosticsScreen(
                     else "No cached security files found"
                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 },
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Reset security cache")
+                Icon(TablerIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Reset security cache", style = MaterialTheme.typography.labelLarge)
             }
 
+            GlassSectionHeader("Runtime health", icon = TablerIcons.ShieldCheck, modifier = Modifier.padding(top = 6.dp))
             StatusCard("Rust native core", CrashReporter.rustCoreStatus)
             StatusCard("SQLCipher database", CrashReporter.sqlCipherStatus)
             StatusCard("Android Keystore", CrashReporter.keystoreStatus)
 
-            Text(
-                text = "Startup warnings (${warnings.size})",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (warnings.isNotEmpty()) palette.danger else palette.lampAmber
+            GlassSectionHeader(
+                title = "Startup warnings (${warnings.size})",
+                accent = if (warnings.isNotEmpty()) palette.danger else palette.lampAmber,
+                icon = TablerIcons.AlertTriangle,
+                modifier = Modifier.padding(top = 6.dp)
             )
             SelectionContainer {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.surfaceElevated)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (warnings.isEmpty()) {
-                        Text(
-                            text = "No startup warnings recorded.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary
-                        )
-                    } else {
-                        warnings.forEach { line ->
+                GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (warnings.isEmpty()) {
                             Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = palette.textPrimary
+                                text = "No startup warnings recorded.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textSecondary
                             )
+                        } else {
+                            warnings.forEach { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = palette.textPrimary
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Text(
-                text = "Last crash report",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (lastCrash != null) palette.danger else palette.lampAmber
+            GlassSectionHeader(
+                title = "Last crash report",
+                accent = if (lastCrash != null) palette.danger else palette.lampAmber,
+                modifier = Modifier.padding(top = 6.dp)
             )
             SelectionContainer {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.surfaceElevated)
-                        .padding(14.dp)
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    accentBorder = if (lastCrash != null) palette.danger else null
                 ) {
                     Text(
                         text = lastCrash ?: "No crash recorded.",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
-                        color = if (lastCrash != null) palette.danger else palette.textSecondary
+                        color = if (lastCrash != null) palette.danger else palette.textSecondary,
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
             }
@@ -196,23 +216,23 @@ fun DiagnosticsScreen(
 private fun StatusCard(title: String, value: String) {
     val palette = LocalLanternPalette.current
     val isFallback = value.contains("Fallback", ignoreCase = true)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.surfaceElevated)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        accentBorder = if (isFallback) palette.danger else palette.success
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = palette.textSecondary
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (isFallback) palette.danger else palette.success
-        )
+        Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isFallback) palette.danger else palette.success
+            )
+        }
     }
 }

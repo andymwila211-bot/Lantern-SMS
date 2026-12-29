@@ -1,11 +1,11 @@
 package com.lantern.sms.ui.lantern
 
-import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,21 +34,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.lantern.sms.data.local.MessageEntity
 import com.lantern.sms.data.local.MessageSource
 import com.lantern.sms.data.local.MessageStatus
-import com.lantern.sms.data.mms.MmsImageProcessor
 import com.lantern.sms.ui.theme.LocalLanternPalette
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -106,15 +107,21 @@ fun FrostedGlassBubble(
         }
     }
 
-    // Load downscaled MMS thumbnail off main thread
-    var mmsBitmap by remember(message.attachmentUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(message.attachmentUri) {
+    val context = LocalContext.current
+    val attachmentModel = remember(message.attachmentUri, message.attachmentMimeType) {
         val path = message.attachmentUri
         if (!path.isNullOrBlank() && (message.attachmentMimeType?.startsWith("image/") != false)) {
-            mmsBitmap = withContext(Dispatchers.IO) {
-                MmsImageProcessor.decodeThumbnail(path, maxEdgePx = 560)
+            val data: Any = if (path.startsWith("content://") || path.startsWith("file://")) {
+                Uri.parse(path)
+            } else {
+                File(path)
             }
-        }
+            ImageRequest.Builder(context)
+                .data(data)
+                .size(560)
+                .crossfade(true)
+                .build()
+        } else null
     }
 
     val timeLabel = remember(message.timestampMs) {
@@ -250,17 +257,22 @@ fun FrostedGlassBubble(
                     )
                 }
 
-                mmsBitmap?.let { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
+                attachmentModel?.let { req ->
+                    AsyncImage(
+                        model = req,
                         contentDescription = "MMS photo attachment",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .widthIn(max = 260.dp)
-                            .height(170.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .height(176.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(
+                                width = 0.75.dp,
+                                color = edgeColor.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(7.dp))
                 }
 
                 if (message.body.isNotBlank()) {

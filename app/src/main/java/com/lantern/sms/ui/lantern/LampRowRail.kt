@@ -20,14 +20,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.lantern.sms.ui.components.GlassIconButton
+import compose.icons.TablerIcons
+import compose.icons.tablericons.ChartBar
+import compose.icons.tablericons.Settings
+import compose.icons.tablericons.Stars
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -194,19 +193,15 @@ fun VerticalLampRail(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Assistant lamp shortcut
-        IconButton(
-            onClick = onOpenAssistant,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(palette.aiGlassBase.copy(alpha = 0.7f))
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = "Open personal assistant",
-                tint = palette.aiGlassEdge
-            )
-        }
+        GlassIconButton(
+            icon = TablerIcons.Stars,
+            contentDescription = "Open personal assistant",
+            tint = palette.aiGlassEdge,
+            accentTint = palette.aiGlassEdge,
+            size = 46.dp,
+            iconSize = 21.dp,
+            onClick = onOpenAssistant
+        )
 
         if (masterAutoReplyOn) {
             Spacer(Modifier.height(4.dp))
@@ -261,20 +256,23 @@ fun VerticalLampRail(
         }
 
         Spacer(Modifier.height(8.dp))
-        IconButton(onClick = onOpenAnalytics, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.BarChart,
-                contentDescription = "Open messaging analytics",
-                tint = palette.textSecondary
-            )
-        }
-        IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = "Open settings",
-                tint = palette.textSecondary
-            )
-        }
+        GlassIconButton(
+            icon = TablerIcons.ChartBar,
+            contentDescription = "Open messaging analytics",
+            tint = palette.textSecondary,
+            size = 42.dp,
+            iconSize = 19.dp,
+            onClick = onOpenAnalytics
+        )
+        Spacer(Modifier.height(8.dp))
+        GlassIconButton(
+            icon = TablerIcons.Settings,
+            contentDescription = "Open settings",
+            tint = palette.textSecondary,
+            size = 42.dp,
+            iconSize = 19.dp,
+            onClick = onOpenSettings
+        )
     }
 }
 

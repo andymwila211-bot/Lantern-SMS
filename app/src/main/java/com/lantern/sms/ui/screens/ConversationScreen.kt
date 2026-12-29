@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -44,11 +47,16 @@ import com.lantern.sms.data.local.AppSettingsState
 import com.lantern.sms.data.local.ConversationEntity
 import com.lantern.sms.data.local.MessageEntity
 import com.lantern.sms.nativebridge.LanternNative
+import com.lantern.sms.ui.components.specularGlassBorder
 import com.lantern.sms.ui.lantern.FrostedGlassBubble
 import com.lantern.sms.ui.lantern.HangingLampHeader
 import com.lantern.sms.ui.lantern.LanternComposer
 import com.lantern.sms.ui.lantern.LanternScene
 import com.lantern.sms.ui.theme.LocalLanternPalette
+import compose.icons.TablerIcons
+import compose.icons.tablericons.Palette
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 private val LAMP_COLOR_CHOICES = listOf(
     0xFFE5A456.toInt(),
@@ -83,6 +91,7 @@ fun ConversationScreen(
     val palette = LocalLanternPalette.current
     var draft by remember { mutableStateOf("") }
     var showLampOptions by remember { mutableStateOf(false) }
+    val hazeState = rememberHazeState()
 
     var sceneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var sceneWidth by remember { mutableStateOf(600f) }
@@ -162,7 +171,7 @@ fun ConversationScreen(
                 onLampCenterChanged = { lampOffsetFromCenter = it }
             )
 
-            // Quiet inline contact controls row
+            // Quiet frosted inline contact controls chip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -170,21 +179,36 @@ fun ConversationScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Lamp options",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textSecondary,
+                Row(
                     modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.surfaceElevated.copy(alpha = 0.55f))
+                        .border(0.75.dp, specularGlassBorder(accent = lampColor), RoundedCornerShape(50))
                         .clickable { showLampOptions = true }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = TablerIcons.Palette,
+                        contentDescription = null,
+                        tint = lampColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "Lamp options",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
             }
 
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .hazeSource(state = hazeState),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -209,7 +233,8 @@ fun ConversationScreen(
                     }
                 },
                 showAttachButton = true,
-                onAttachClick = { mediaPicker.launch("image/*") }
+                onAttachClick = { mediaPicker.launch("image/*") },
+                hazeState = hazeState
             )
         }
     }

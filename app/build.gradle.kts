@@ -107,6 +107,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
+    // Premium native Jetpack Compose UI libraries (lean for 2 GB RAM devices)
+    implementation("dev.chrisbanes.haze:haze:1.3.1")
+    implementation("io.coil-kt.coil3:coil-compose:3.0.4")
+    implementation("br.com.devsrsouza.compose.icons:tabler-icons:1.1.1")
+
     // Room + SQLCipher (encrypted database at rest)
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

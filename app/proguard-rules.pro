@@ -14,3 +14,9 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -keepattributes Signature, InnerClasses, EnclosingMethod
+
+# Haze backdrop blur & Coil 3 image loader
+-keep class dev.chrisbanes.haze.** { *; }
+-dontwarn dev.chrisbanes.haze.**
+-keep class coil3.** { *; }
+-dontwarn coil3.**
