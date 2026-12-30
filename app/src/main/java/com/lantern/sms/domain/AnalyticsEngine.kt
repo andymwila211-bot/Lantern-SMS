@@ -118,8 +118,8 @@ object AnalyticsEngine {
             val keywords = if (kwArr != null) List(kwArr.length()) { idx -> kwArr.optString(idx) } else emptyList()
 
             val ciArr = root.optJSONArray("contact_insights")
-            val insights = List(ciArr?.length() ?: 0) { idx ->
-                val o = ciArr?.optJSONObject(idx) ?: continue
+            val insights = (0 until (ciArr?.length() ?: 0)).mapNotNull { idx ->
+                val o = ciArr?.optJSONObject(idx) ?: return@mapNotNull null
                 ContactAnalyticsItem(
                     address = o.optString("address"),
                     displayName = o.optString("display_name"),

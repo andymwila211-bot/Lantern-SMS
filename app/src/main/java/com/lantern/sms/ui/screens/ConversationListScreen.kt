@@ -1,5 +1,12 @@
 package com.lantern.sms.ui.screens
 
+import compose.icons.tablericons.User
+import compose.icons.tablericons.DotsVertical
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import java.util.Calendar
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +78,7 @@ import compose.icons.tablericons.Settings
 import compose.icons.tablericons.Stars
 import compose.icons.tablericons.X
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.HazeState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,7 +103,7 @@ fun ConversationListScreen(
     val palette = LocalLanternPalette.current
     var showNewSheet by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    val hazeState = rememberHazeState()
+    val hazeState = remember { HazeState() }
 
     val filtered = remember(conversations, searchQuery) {
         val q = searchQuery.trim()
@@ -111,7 +118,18 @@ fun ConversationListScreen(
     val shelf = filtered.filter { it.threadId in allowListedIds }
     val others = filtered.filter { it.threadId !in allowListedIds }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to palette.lampAmber.copy(alpha = if (palette.highContrast) 0f else 0.13f),
+                    0.32f to Color.Transparent
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Editorial top header with circular glass controls
             Row(
@@ -148,55 +166,27 @@ fun ConversationListScreen(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (showCompactToolbar) {
-                        GlassIconButton(
-                            icon = TablerIcons.Stars,
-                            contentDescription = "Open assistant",
-                            tint = palette.aiGlassEdge,
-                            accentTint = palette.aiGlassEdge,
-                            size = 40.dp,
-                            iconSize = 18.dp,
-                            hazeState = hazeState,
-                            onClick = onOpenAssistant
-                        )
-                        GlassIconButton(
-                            icon = TablerIcons.ChartBar,
-                            contentDescription = "Analytics",
-                            tint = palette.textSecondary,
-                            size = 40.dp,
-                            iconSize = 18.dp,
-                            hazeState = hazeState,
-                            onClick = onOpenAnalytics
-                        )
-                        GlassIconButton(
-                            icon = TablerIcons.History,
-                            contentDescription = "AI activity log",
-                            tint = palette.textSecondary,
-                            size = 40.dp,
-                            iconSize = 18.dp,
-                            hazeState = hazeState,
-                            onClick = onOpenActivityLog
-                        )
-                        GlassIconButton(
-                            icon = TablerIcons.Settings,
-                            contentDescription = "Settings",
-                            tint = palette.textSecondary,
-                            size = 40.dp,
-                            iconSize = 18.dp,
-                            hazeState = hazeState,
-                            onClick = onOpenSettings
-                        )
-                    } else {
-                        GlassIconButton(
-                            icon = TablerIcons.History,
-                            contentDescription = "AI activity log",
-                            tint = palette.textSecondary,
-                            size = 40.dp,
-                            iconSize = 18.dp,
-                            hazeState = hazeState,
-                            onClick = onOpenActivityLog
-                        )
+                if (showCompactToolbar) {
+                    IconButton(onClick = onOpenAssistant, modifier = Modifier.size(48.dp)) {
+                        Icon(TablerIcons.Stars, "Open assistant", tint = palette.lampAmber, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Box {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(TablerIcons.DotsVertical, "More options", tint = palette.textSecondary, modifier = Modifier.size(22.dp))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        val entries = buildList {
+                            add("AI activity log" to onOpenActivityLog)
+                            if (showCompactToolbar) {
+                                add("Analytics" to onOpenAnalytics)
+                                add("Settings" to onOpenSettings)
+                            }
+                        }
+                        entries.forEach { (label, action) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; action() })
+                        }
                     }
                 }
             }
@@ -302,8 +292,7 @@ fun ConversationListScreen(
                     modifier = Modifier
                         .weight(1f)
                         .hazeSource(state = hazeState),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
                 ) {
                     if (shelf.isNotEmpty()) {
                         item {
@@ -453,34 +442,25 @@ private fun ConversationRowCard(
     val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
     val cobwebs = if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
 
-    val dateText = remember(conv.lastTimestampMs) {
-        SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()).format(Date(conv.lastTimestampMs))
-    }
-
-    val cardShape = RoundedCornerShape(20.dp)
-    val bgTint = when {
-        isSelected -> palette.surfaceElevated.copy(alpha = 0.96f)
-        isAllowListed -> palette.surfaceElevated.copy(alpha = 0.80f)
-        else -> palette.surfaceDim.copy(alpha = 0.72f)
-    }
-    val accent = when {
-        isSelected -> baseColor
-        isAllowListed -> palette.lampAmber
-        else -> null
-    }
+    val dateText = remember(conv.lastTimestampMs) { shortTime(conv.lastTimestampMs) }
+    val unread = conv.unreadCount > 0
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .background(bgTint)
-            .border(
-                width = if (isSelected) 1.2.dp else 0.9.dp,
-                brush = specularGlassBorder(accent = accent, strong = isSelected),
-                shape = cardShape
+            .background(
+                if (isSelected) palette.textPrimary.copy(alpha = 0.08f) else Color.Transparent
             )
             .clickable(onClick = onClick)
     ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 84.dp)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.textPrimary.copy(alpha = 0.07f))
+        )
         if (cobwebs > 0 && !palette.highContrast) {
             CobwebOverlay(
                 strandCount = cobwebs,
@@ -495,7 +475,6 @@ private fun ConversationRowCard(
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Contact medallion inherits the active bubble material's visual language.
             val materialPair = when (settings.bubbleStyle) {
                 com.lantern.sms.ui.lantern.BubbleStyle.FROSTED -> Color(0xFF8BAFC5) to Color(0xFF263B4C)
                 com.lantern.sms.ui.lantern.BubbleStyle.JELLY -> Color(0xFF8BE2E8) to Color(0xFF17677A)
@@ -503,39 +482,23 @@ private fun ConversationRowCard(
                 com.lantern.sms.ui.lantern.BubbleStyle.WOOD -> Color(0xFFE0B17C) to Color(0xFF754321)
                 com.lantern.sms.ui.lantern.BubbleStyle.STAMP -> Color(0xFFF0DFC0) to Color(0xFF92724D)
             }
-            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(48.dp)) {
-                    val r = size.minDimension / 2f
-                    val active = if (isSelected) 1f else 0.92f
-                    val (highlight, shadow) = materialPair
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to highlight.copy(alpha = active),
-                            0.56f to baseColor.copy(alpha = 0.88f),
-                            1f to shadow.copy(alpha = 0.98f)
-                        ),
-                        radius = r * 0.94f
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(materialPair.first, materialPair.second))),
+                contentAlignment = Alignment.Center
+            ) {
+                val first = conv.displayName.trim().firstOrNull()
+                if (first != null && first.isLetter()) {
+                    Text(
+                        text = first.uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color(0xFF17120D)
                     )
-                    drawCircle(
-                        color = highlight.copy(alpha = if (isSelected) 0.95f else 0.72f),
-                        radius = r * 0.94f,
-                        style = Stroke(width = if (isSelected) 2.4f else 1.6f)
-                    )
-                    // Material-specific inner sheen gives the mode a consistent identity.
-                    if (settings.bubbleStyle == com.lantern.sms.ui.lantern.BubbleStyle.JELLY ||
-                        settings.bubbleStyle == com.lantern.sms.ui.lantern.BubbleStyle.FROSTED) {
-                        drawCircle(
-                            brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
-                            radius = r * 0.72f,
-                            center = androidx.compose.ui.geometry.Offset(r * 0.72f, r * 0.56f)
-                        )
-                    }
+                } else {
+                    Icon(TablerIcons.User, contentDescription = null, tint = Color(0xFF17120D), modifier = Modifier.size(22.dp))
                 }
-                Text(
-                    text = conv.displayName.trim().firstOrNull()?.uppercase() ?: "?",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF17120D)
-                )
             }
 
             Spacer(Modifier.width(13.dp))
@@ -549,7 +512,7 @@ private fun ConversationRowCard(
                     Text(
                         text = conv.displayName,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = if (conv.unreadCount > 0) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium
                         ),
                         color = palette.textPrimary,
                         maxLines = 1,
@@ -604,4 +567,17 @@ private fun ConversationRowCard(
             }
         }
     }
+}
+
+private fun shortTime(timestampMs: Long): String {
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = timestampMs }
+    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    val pattern = when {
+        sameDay -> "HH:mm"
+        now.timeInMillis - timestampMs < 6 * 86_400_000L -> "EEE"
+        else -> "MMM d"
+    }
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(timestampMs))
 }

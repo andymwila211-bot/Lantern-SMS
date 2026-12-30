@@ -8,6 +8,7 @@ import com.lantern.sms.data.local.AssistantMessageEntity
 import com.lantern.sms.domain.AutoReplyRules
 import com.lantern.sms.domain.AssistantAgent
 import com.lantern.sms.domain.PendingToolConfirmation
+import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.network.ChatTurn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,7 +112,9 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
                     initialTurns = turns,
                     highThinking = prefs.assistantHighThinking,
                     modelOverride = prefs.assistantModelOverride,
-                    allowListOnly = prefs.assistantAllowListOnly
+                    allowListOnly = prefs.assistantAllowListOnly,
+                    // earlier replies may quote messages, so only a first turn with an empty inbox counts as clean
+                    messageDataInContext = unreadContext.isNotBlank() || recentHistory.any { it.role == "assistant" }
                 )
                 if (agentResult.isFailure) {
                     recordError(agentResult.exceptionOrNull()?.message ?: "Assistant request failed.")

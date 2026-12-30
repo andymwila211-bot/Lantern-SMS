@@ -1,5 +1,12 @@
 package com.lantern.sms.ui.screens
 
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.statusBarsPadding
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,7 +75,7 @@ import com.lantern.sms.ui.theme.LocalLanternPalette
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Palette
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.HazeState
 
 private val LAMP_COLOR_CHOICES = listOf(
     0xFFE5A456.toInt(),
@@ -114,7 +121,7 @@ fun ConversationScreen(
         if (!hasLocalDraftEdits && draft != initialDraft) draft = initialDraft
     }
     var showLampOptions by remember { mutableStateOf(false) }
-    val hazeState = rememberHazeState()
+    val hazeState = remember { HazeState() }
 
     var sceneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var sceneWidth by remember { mutableStateOf(600f) }
@@ -223,7 +230,21 @@ fun ConversationScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(messages, key = { it.id }) { msg ->
+                itemsIndexed(messages, key = { _, m -> m.id }) { index, msg ->
+                    val previous = messages.getOrNull(index - 1)
+                    val day = dayLabel(msg.timestampMs)
+                    Column {
+                        if (previous == null || dayLabel(previous.timestampMs) != day) {
+                            Text(
+                                text = day,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                            )
+                        } else if (previous.isIncoming != msg.isIncoming) {
+                            Spacer(Modifier.height(12.dp))
+                        }
                         FrostedGlassBubble(
                             message = msg,
                             lampPositionInRoot = rootLampCenter,
@@ -233,6 +254,7 @@ fun ConversationScreen(
                             onUndoPending = onUndoPending
                         )
                     }
+                }
                 }
 
                 Column(
@@ -434,3 +456,6 @@ fun ConversationScreen(
         )
     }
 }
+
+private fun dayLabel(timestampMs: Long): String =
+    SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(timestampMs))

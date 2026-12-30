@@ -276,6 +276,7 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
 
     fun importExistingHistoryIfNeeded() {
         viewModelScope.launch {
+            app.historyImporter.removeDuplicates()
             if (!app.preferences.state.value.historyImported) {
                 val hasReadSms = ContextCompat.checkSelfPermission(
                     app,

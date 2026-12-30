@@ -37,7 +37,8 @@ class AssistantToolExecutor(
         toolName: String,
         argsJson: String,
         originIsOwnerCommand: Boolean,
-        allowListOnly: Boolean
+        allowListOnly: Boolean,
+        messageDataInContext: Boolean = true
     ): ToolExecutionOutcome {
         val parsedArgs = runCatching { JSONObject(argsJson) }.getOrNull()
             ?: return ToolExecutionOutcome.Blocked("Tool arguments were not valid JSON.")
@@ -178,7 +179,7 @@ class AssistantToolExecutor(
                 }
                 val targetLabel = conv?.let { "${it.displayName} (${it.address})" } ?: toQuery
 
-                if (conv?.assistantCanSendWithoutAsking == true) {
+                if (conv?.assistantCanSendWithoutAsking == true && !messageDataInContext) {
                     val res = repository.sendSms(targetAddress, body, source = MessageSource.ASSISTANT_REQUEST)
                     return if (res.isSuccess) {
                         ToolExecutionOutcome.Immediate("Queued for SMS dispatch to $targetLabel: \"$body\". Delivery is not yet confirmed.")

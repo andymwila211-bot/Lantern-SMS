@@ -95,7 +95,7 @@ class AppPreferences(private val context: Context) {
                 LampRowMode.valueOf((prefs.getString("lamp_row_mode", LampRowMode.ORBS.name) ?: LampRowMode.ORBS.name))
             }.getOrDefault(LampRowMode.ORBS),
             bubbleStyle = runCatching {
-                BubbleStyle.valueOf((prefs.getString("bubble_style", BubbleStyle.JELLY.name) ?: BubbleStyle.JELLY.name))
+                BubbleStyle.valueOf((prefs.getString("bubble_style", prefs.getString("bubble_material", null)) ?: BubbleStyle.JELLY.name))
             }.getOrDefault(BubbleStyle.JELLY),
             cobwebsEnabled = prefs.getBoolean("cobwebs", true),
             dustMotesEnabled = prefs.getBoolean("dust_motes", true),
