@@ -27,6 +27,8 @@ object MmsImageProcessor {
             BitmapFactory.decodeStream(it, null, bounds)
         } ?: return null
 
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
         val sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_SEND_EDGE_PX)
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = sample
@@ -36,19 +38,22 @@ object MmsImageProcessor {
             BitmapFactory.decodeStream(it, null, decodeOpts)
         } ?: return null
 
-        val scaled = scaleDownIfNeeded(decoded, MAX_SEND_EDGE_PX)
-        if (scaled !== decoded) decoded.recycle()
-
-        val baos = ByteArrayOutputStream()
-        var quality = 80
-        do {
-            baos.reset()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-            quality -= 10
-        } while (baos.size() > MAX_SEND_BYTES && quality >= 30)
-
-        scaled.recycle()
-        return baos.toByteArray() to "image/jpeg"
+        var scaled: Bitmap? = null
+        return try {
+            val s = scaleDownIfNeeded(decoded, MAX_SEND_EDGE_PX)
+            scaled = s
+            val baos = ByteArrayOutputStream()
+            var quality = 80
+            do {
+                baos.reset()
+                s.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                quality -= 10
+            } while (baos.size() > MAX_SEND_BYTES && quality >= 30)
+            baos.toByteArray() to "image/jpeg"
+        } finally {
+            if (scaled != null && scaled !== decoded && !scaled.isRecycled) scaled.recycle()
+            if (!decoded.isRecycled) decoded.recycle()
+        }
     }
 
     fun saveDownscaledAttachment(context: Context, bytes: ByteArray, mimeType: String): File {
@@ -70,11 +75,15 @@ object MmsImageProcessor {
             }
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             if (bmp != null) {
-                FileOutputStream(file).use { out ->
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                val jpgFile = if (ext == "jpg") file else File(dir, "mms_${System.currentTimeMillis()}_${bytes.size}.jpg")
+                try {
+                    FileOutputStream(jpgFile).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                    }
+                    return jpgFile
+                } finally {
+                    if (!bmp.isRecycled) bmp.recycle()
                 }
-                bmp.recycle()
-                return file
             }
         }
 

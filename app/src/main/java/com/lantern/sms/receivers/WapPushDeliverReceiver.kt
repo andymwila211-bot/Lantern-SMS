@@ -14,11 +14,17 @@ class WapPushDeliverReceiver : BroadcastReceiver() {
         if (!mime.equals("application/vnd.wap.mms-message", ignoreCase = true)) return
 
         val pduData = intent.getByteArrayExtra("data") ?: return
-        val notification = MmsPduCodec.parseNotificationInd(pduData) ?: return
+        val notification = runCatching {
+            MmsPduCodec.parseNotificationInd(pduData)
+        }.onFailure { err ->
+            android.util.Log.e("WapPushDeliver", "Malformed MMS notification PDU", err)
+        }.getOrNull() ?: return
 
         val app = context.applicationContext as LanternApp
         runCatching {
             app.mmsManager.downloadMms(notification)
+        }.onFailure { err ->
+            android.util.Log.e("WapPushDeliver", "Failed to start MMS download", err)
         }
     }
 }

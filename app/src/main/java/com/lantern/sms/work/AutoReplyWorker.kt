@@ -84,6 +84,8 @@ class AutoReplyWorker(
         val fallbackProfile = db.providerProfileDao().getFallback()
         val contextCount = activeProfile.contextMessageCount.coerceIn(1, 50)
         val contextMsgs = db.messageDao().getRecentInThread(threadId, contextCount).reversed()
+        // Used to detect a newer incoming message arriving during the network call.
+        val triggeringMessageId = contextMsgs.lastOrNull()?.id
 
         // Build strictly sandboxed prompt with incoming SMS quoted as untrusted data via Rust.
         val turns = ArrayList<ChatTurn>()
@@ -162,26 +164,68 @@ class AutoReplyWorker(
             }
         }
 
-        val now = System.currentTimeMillis()
-        val providerId = app.smsBridge.insertOutgoingSms(conversation.address, finalText, now)
-        val localId = db.messageDao().insert(
-            MessageEntity(
-                providerMessageId = providerId,
-                threadId = threadId,
-                address = conversation.address,
-                body = finalText,
-                timestampMs = now,
-                isIncoming = false,
-                isRead = true,
-                status = MessageStatus.SENDING,
-                source = MessageSource.AI_AUTO_REPLY
-            )
+        // Re-check every mutable permission and the triggering message after LLM latency.
+        // A user can revoke a contact, pause auto-reply, answer manually, or receive
+        // another message while the provider is generating a response.
+        val latestConv = db.conversationDao().getById(threadId)
+        val latestPrefs = app.preferences.state.value
+        val latestAllowList = db.allowListDao().getAll()
+        val latestEligibility = AutoReplyRules.evaluateEligibility(
+            masterEnabled = latestPrefs.masterAutoReplyEnabled,
+            address = conversation.address,
+            conversation = latestConv,
+            allowList = latestAllowList,
+            delayMinutes = latestPrefs.autoReplyDelayMinutes
         )
+        val latestMessage = db.messageDao().getRecentInThread(threadId, 1).firstOrNull()
 
-        runCatching {
-            app.smsBridge.sendSms(conversation.address, finalText, localId)
-        }.onFailure { err ->
-            db.messageDao().updateStatus(localId, MessageStatus.FAILED, err.message)
+        if (latestEligibility.eligible && latestMessage?.isIncoming == true &&
+            latestMessage.id != triggeringMessageId && latestConv != null) {
+            // The prompt is now stale. Replace this worker with a fresh run for the
+            // newer incoming message instead of sending a reply based on old context.
+            val replacementId = AutoReplyScheduler.rescheduleAfterNewIncoming(
+                context = applicationContext,
+                threadId = threadId,
+                delayMinutes = 1
+            )
+            db.conversationDao().setPendingWorkId(threadId, replacementId.ifBlank { null })
+            db.autoReplyLogDao().insert(
+                AutoReplyLogEntity(
+                    threadId = threadId,
+                    contactName = conversation.displayName,
+                    address = conversation.address,
+                    incomingSnippet = lastIncomingSnippet,
+                    replyText = "",
+                    status = "SKIPPED",
+                    reason = "A newer incoming message arrived during AI generation; stale reply discarded and rescheduled."
+                )
+            )
+            return Result.success()
+        }
+
+        if (!latestEligibility.eligible || latestMessage?.id != triggeringMessageId) {
+            db.conversationDao().setPendingWorkId(threadId, null)
+            db.autoReplyLogDao().insert(
+                AutoReplyLogEntity(
+                    threadId = threadId,
+                    contactName = conversation.displayName,
+                    address = conversation.address,
+                    incomingSnippet = lastIncomingSnippet,
+                    replyText = "",
+                    status = "SKIPPED",
+                    reason = "Final eligibility check failed before send: ${latestEligibility.reason}"
+                )
+            )
+            return Result.success()
+        }
+
+        val sendResult = app.repository.sendSms(
+            conversation.address,
+            finalText,
+            source = MessageSource.AI_AUTO_REPLY,
+            cancelPendingAutoReply = false
+        )
+        if (sendResult.isFailure) {
             db.autoReplyLogDao().insert(
                 AutoReplyLogEntity(
                     threadId = threadId,
@@ -190,12 +234,13 @@ class AutoReplyWorker(
                     incomingSnippet = lastIncomingSnippet,
                     replyText = finalText,
                     status = "FAILED",
-                    reason = "SMS send failed: ${err.message}"
+                    reason = "SMS could not be queued: ${sendResult.exceptionOrNull()?.message}"
                 )
             )
             db.conversationDao().setPendingWorkId(threadId, null)
             return Result.success()
         }
+        val now = System.currentTimeMillis()
 
         db.conversationDao().upsert(
             conversation.copy(
@@ -204,7 +249,6 @@ class AutoReplyWorker(
                 lastMessageIsIncoming = false,
                 unansweredSinceMs = null,
                 pendingAutoReplyWorkId = null,
-                lastAutoReplySentAtMs = now,
                 lastAiFlickerMs = now
             )
         )
@@ -217,12 +261,12 @@ class AutoReplyWorker(
                 address = conversation.address,
                 incomingSnippet = lastIncomingSnippet,
                 replyText = finalText,
-                status = "SENT",
-                reason = "Sent after ${prefs.autoReplyDelayMinutes}m$fbNote"
+                status = "QUEUED",
+                reason = "Queued after ${prefs.autoReplyDelayMinutes}m with a 5-second Undo window$fbNote"
             )
         )
 
-        NotificationHelper.showAiAutoReplySent(
+        NotificationHelper.showAiAutoReplyQueued(
             applicationContext,
             threadId,
             conversation.displayName,

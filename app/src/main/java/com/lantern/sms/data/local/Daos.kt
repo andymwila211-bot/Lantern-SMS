@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -58,6 +59,9 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE unansweredSinceMs IS NOT NULL AND pendingAutoReplyWorkId IS NOT NULL")
     suspend fun getPendingAutoReplies(): List<ConversationEntity>
 
+    @Query("SELECT * FROM conversations WHERE unansweredSinceMs IS NOT NULL AND lastMessageIsIncoming = 1")
+    suspend fun getUnansweredConversations(): List<ConversationEntity>
+
     @Query("SELECT COALESCE(MAX(threadId), 1000) + 1 FROM conversations")
     suspend fun nextSyntheticThreadId(): Long
 }
@@ -66,6 +70,9 @@ interface ConversationDao {
 interface MessageDao {
     @Query("SELECT * FROM messages WHERE threadId = :threadId ORDER BY timestampMs ASC")
     fun observeThread(threadId: Long): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): MessageEntity?
 
     @Query("SELECT * FROM messages WHERE threadId = :threadId ORDER BY timestampMs DESC LIMIT :limit")
     suspend fun getRecentInThread(threadId: Long, limit: Int): List<MessageEntity>
@@ -76,11 +83,28 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE isIncoming = 1 AND isRead = 0 ORDER BY timestampMs DESC LIMIT :limit")
     suspend fun getUnreadIncoming(limit: Int): List<MessageEntity>
 
+    @Query("SELECT * FROM messages WHERE isIncoming = 1 AND isMms = 0 AND providerMessageId IS NULL ORDER BY timestampMs ASC")
+    suspend fun getIncomingSmsMissingProviderIds(): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE providerMessageId = :providerId AND isMms = :isMms LIMIT 1")
     suspend fun findByProviderId(providerId: Long, isMms: Boolean): MessageEntity?
 
+    @Query("SELECT * FROM messages WHERE isIncoming = 1 AND isMms = 0 AND address = :address AND body = :body AND timestampMs = :timestampMs LIMIT 1")
+    suspend fun findDuplicateIncomingSms(address: String, body: String, timestampMs: Long): MessageEntity?
+
+    suspend fun insertIncomingSmsIfAbsent(message: MessageEntity): Long? {
+        if (findDuplicateIncomingSms(message.address, message.body, message.timestampMs) != null) return null
+        return insert(message)
+    }
+
+    @Query("UPDATE messages SET providerMessageId = :providerId WHERE id = :localId")
+    suspend fun updateProviderMessageId(localId: Long, providerId: Long?)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIncomingMmsIfAbsent(message: MessageEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(messages: List<MessageEntity>)
@@ -88,11 +112,89 @@ interface MessageDao {
     @Query("UPDATE messages SET status = :status, errorDetail = :error WHERE id = :id")
     suspend fun updateStatus(id: Long, status: Int, error: String? = null)
 
+    @Query("UPDATE messages SET status = 1, errorDetail = NULL, dispatchState = 0, dispatchAttemptAtMs = NULL, retryNotBeforeMs = NULL WHERE id = :id AND status = 4 AND (retryNotBeforeMs IS NULL OR retryNotBeforeMs <= :nowMs)")
+    suspend fun claimFailedMessageForRetry(id: Long, nowMs: Long): Int
+
+    @Query("UPDATE messages SET status = 4, errorDetail = :error, retryNotBeforeMs = :retryAtMs WHERE id = :id AND status = 1")
+    suspend fun markRateLimitedFailure(id: Long, error: String, retryAtMs: Long): Int
+
+    /** Atomically wins the pre-dispatch race against Undo. */
+    @Query("UPDATE messages SET dispatchState = 1, dispatchAttemptAtMs = :now, dispatchAttemptNumber = dispatchAttemptNumber + 1 WHERE id = :id AND dispatchState = 0 AND status = 1")
+    suspend fun claimQueuedDispatch(id: Long, now: Long): Int
+
+    @Query("UPDATE messages SET dispatchState = 2 WHERE id = :id AND dispatchState = 1")
+    suspend fun markDispatchAccepted(id: Long): Int
+
+    @Query("UPDATE messages SET dispatchState = 4, errorDetail = :error WHERE id = :id AND dispatchState = 1 AND status = 1")
+    suspend fun markDispatchUncertain(id: Long, error: String): Int
+
+    /** Undo succeeds only before the worker claims dispatch. */
+    @Query("UPDATE messages SET dispatchState = 3, status = 5, errorDetail = 'Cancelled before carrier dispatch' WHERE id = :id AND dispatchState = 0 AND status = 1")
+    suspend fun cancelQueuedDispatch(id: Long): Int
+
+    @Query("UPDATE messages SET dispatchState = 4, errorDetail = 'SMS callback missing or dispatch interrupted; carrier acceptance is unknown. Check the conversation before retrying.' WHERE dispatchState IN (1, 2) AND status = 1 AND dispatchAttemptAtMs < :cutoffMs")
+    suspend fun markOldInterruptedDispatchesUncertain(cutoffMs: Long): Int
+
+    @Query("SELECT * FROM messages WHERE isIncoming = 0 AND isMms = 0 AND status = 1 AND dispatchState = 0 ORDER BY timestampMs ASC")
+    suspend fun getQueuedSmsForRecovery(): List<MessageEntity>
+
+    // Atomic status transitions prevent late/out-of-order callbacks from downgrading a terminal state.
+    @Query("UPDATE messages SET status = 2, errorDetail = NULL WHERE id = :id AND status = 1")
+    suspend fun markSentIfSending(id: Long): Int
+
+    @Query("UPDATE messages SET status = 3, errorDetail = NULL WHERE id = :id AND status IN (1, 2)")
+    suspend fun markDeliveredUnlessFailed(id: Long): Int
+
+    @Query("UPDATE messages SET status = 4, errorDetail = :error WHERE id = :id AND status NOT IN (3, 5, 6)")
+    suspend fun markFailedUnlessDelivered(id: Long, error: String): Int
+
+    @Query("UPDATE messages SET status = 6, errorDetail = :error WHERE id = :id AND status IN (1, 2)")
+    suspend fun markDeliveryFailedUnlessDelivered(id: Long, error: String): Int
+
     @Query("UPDATE messages SET isRead = 1 WHERE threadId = :threadId AND isRead = 0")
     suspend fun markThreadRead(threadId: Long)
 
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun countAll(): Int
+}
+
+@Dao
+interface ConversationDraftDao {
+    @Query("SELECT * FROM conversation_drafts")
+    fun observeAll(): Flow<List<ConversationDraftEntity>>
+
+    @Query("SELECT * FROM conversation_drafts WHERE threadId = :threadId LIMIT 1")
+    suspend fun get(threadId: Long): ConversationDraftEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(draft: ConversationDraftEntity)
+
+    @Query("DELETE FROM conversation_drafts WHERE threadId = :threadId")
+    suspend fun delete(threadId: Long)
+}
+
+@Dao
+interface SmsSendPartDao {
+    @Query("DELETE FROM sms_send_parts WHERE messageId = :messageId")
+    suspend fun deleteForMessage(messageId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(parts: List<SmsSendPartEntity>)
+
+    @Transaction
+    suspend fun prepare(messageId: Long, partCount: Int) {
+        deleteForMessage(messageId)
+        insertAll((0 until partCount).map { SmsSendPartEntity(messageId = messageId, partIndex = it) })
+    }
+
+    @Query("UPDATE sms_send_parts SET sentState = CASE WHEN sentState = 2 OR :state = 2 THEN 2 ELSE 1 END, errorDetail = CASE WHEN sentState = 2 THEN errorDetail ELSE :error END WHERE messageId = :messageId AND partIndex = :partIndex")
+    suspend fun updateSent(messageId: Long, partIndex: Int, state: Int, error: String?): Int
+
+    @Query("UPDATE sms_send_parts SET deliveredState = CASE WHEN deliveredState = 2 OR :state = 2 THEN 2 ELSE 1 END, errorDetail = CASE WHEN deliveredState = 2 THEN errorDetail ELSE :error END WHERE messageId = :messageId AND partIndex = :partIndex")
+    suspend fun updateDelivered(messageId: Long, partIndex: Int, state: Int, error: String?): Int
+
+    @Query("SELECT * FROM sms_send_parts WHERE messageId = :messageId ORDER BY partIndex")
+    suspend fun getForMessage(messageId: Long): List<SmsSendPartEntity>
 }
 
 @Dao

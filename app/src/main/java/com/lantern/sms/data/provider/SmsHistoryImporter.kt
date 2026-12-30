@@ -53,13 +53,14 @@ class SmsHistoryImporter(
                 null,
                 "${Telephony.Sms.DATE} DESC"
             )?.use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
-                val threadIdx = cursor.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
-                val addrIdx = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
-                val bodyIdx = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                val dateIdx = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
-                val readIdx = cursor.getColumnIndexOrThrow(Telephony.Sms.READ)
-                val typeIdx = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+                val idIdx = cursor.getColumnIndex(Telephony.Sms._ID)
+                val threadIdx = cursor.getColumnIndex(Telephony.Sms.THREAD_ID)
+                val addrIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
+                val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
+                val readIdx = cursor.getColumnIndex(Telephony.Sms.READ)
+                val typeIdx = cursor.getColumnIndex(Telephony.Sms.TYPE)
+                if (idIdx < 0 || addrIdx < 0 || dateIdx < 0) return@use
 
                 while (cursor.moveToNext() && importedCount < maxMessages) {
                     val providerId = cursor.getLong(idIdx)
@@ -67,13 +68,13 @@ class SmsHistoryImporter(
 
                     val address = cursor.getString(addrIdx)?.trim().orEmpty()
                     if (address.isEmpty()) continue
-                    val body = cursor.getString(bodyIdx).orEmpty()
+                    val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
                     val dateMs = cursor.getLong(dateIdx)
-                    val read = cursor.getInt(readIdx) == 1
-                    val type = cursor.getInt(typeIdx)
+                    val read = if (readIdx >= 0) cursor.getInt(readIdx) == 1 else true
+                    val type = if (typeIdx >= 0) cursor.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
                     val isIncoming = type == Telephony.Sms.MESSAGE_TYPE_INBOX
-                    val threadId = cursor.getLong(threadIdx).takeIf { it > 0L }
-                        ?: kotlin.math.abs(address.hashCode().toLong()) + 100_000L
+                    val threadId = (if (threadIdx >= 0) cursor.getLong(threadIdx) else 0L).takeIf { it > 0L }
+                        ?: ((address.hashCode().toLong() and 0x7FFFFFFFL) + 100_000L)
 
                     val normalized = PhoneNormalizer.normalize(address)
                     val displayName = contacts.resolveName(address)

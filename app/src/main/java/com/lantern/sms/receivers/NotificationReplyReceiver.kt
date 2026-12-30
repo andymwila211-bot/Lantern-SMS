@@ -32,15 +32,21 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                         val address = intent.getStringExtra(EXTRA_ADDRESS).orEmpty()
                         if (replyText.isNotEmpty() && address.isNotEmpty()) {
                             app.repository.sendSms(address, replyText, source = MessageSource.MANUAL)
-                            NotificationManagerCompat.from(context).cancel(threadId.toInt())
+                            NotificationManagerCompat.from(context).cancel(
+                                NotificationHelper.notificationIdForThread(threadId)
+                            )
                         }
                     }
 
                     ACTION_MARK_READ -> {
                         app.repository.markConversationRead(threadId)
-                        NotificationManagerCompat.from(context).cancel(threadId.toInt())
+                        NotificationManagerCompat.from(context).cancel(
+                            NotificationHelper.notificationIdForThread(threadId)
+                        )
                     }
                 }
+            } catch (t: Throwable) {
+                android.util.Log.e("NotificationReply", "Notification action failed", t)
             } finally {
                 pending.finish()
             }

@@ -110,9 +110,10 @@ object CrashReporter {
     fun recordWarning(component: String, message: String, error: Throwable? = null) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val detail = if (error != null) " (${error::class.java.simpleName}: ${error.message ?: "no detail"})" else ""
-        val line = "[$ts] $component: $message$detail"
+        val line = sanitizeSensitiveText("[$ts] $component: $message$detail")
         warnings.add(line)
-        Log.w(TAG, line, error)
+        // Do not pass the raw Throwable to Log: provider/network exceptions may embed secrets.
+        Log.w(TAG, line)
         appContext?.let { ctx ->
             runCatching {
                 File(ctx.filesDir, WARNINGS_FILE).appendText(line + "\n")
@@ -129,14 +130,14 @@ object CrashReporter {
         if (warnings.isNotEmpty()) return warnings.toList()
         return runCatching {
             val f = File(context.filesDir, WARNINGS_FILE)
-            if (f.exists()) f.readLines().filter { it.isNotBlank() }.takeLast(40) else emptyList()
+            if (f.exists()) f.readLines().filter { it.isNotBlank() }.takeLast(40).map { sanitizeSensitiveText(it) } else emptyList()
         }.getOrDefault(emptyList())
     }
 
     fun readLastCrash(context: Context): String? {
         return runCatching {
             val f = File(context.filesDir, CRASH_FILE)
-            if (f.exists()) f.readText().takeIf { it.isNotBlank() } else null
+            if (f.exists()) sanitizeSensitiveText(f.readText()).takeIf { it.isNotBlank() } else null
         }.getOrNull()
     }
 
@@ -172,11 +173,11 @@ object CrashReporter {
     private fun summarizeCause(throwable: Throwable): String {
         val root = rootCause(throwable)
         val cls = root::class.java.simpleName
-        val msg = root.message?.takeIf { it.isNotBlank() } ?: "No error message provided"
+        val msg = sanitizeSensitiveText(root.message?.takeIf { it.isNotBlank() } ?: "No error message provided")
         val hint = when {
             cls.contains("UnsatisfiedLinkError") -> "A native library (.so) could not be loaded for this device ABI or page size."
             cls.contains("KeyStore") || cls.contains("GeneralSecurity") || cls.contains("AEADBadTag") ->
-                "Android Keystore or encrypted preferences failed to initialize. Try 'Reset security cache & restart'."
+                "Android Keystore or encrypted preferences failed to initialize. Do not clear app storage or reset the encryption key; preserve this installation for recovery."
             cls.contains("SQLite") || cls.contains("Database") ->
                 "Local database failed to open or migrate."
             cls.contains("ActivityNotFound") ->
@@ -191,7 +192,8 @@ object CrashReporter {
     private fun formatCrashReport(thread: Thread, throwable: Throwable): String {
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
-        val warnSnapshot = if (warnings.isEmpty()) "None" else warnings.joinToString("\n")
+        val safeStackTrace = sanitizeSensitiveText(sw.toString())
+        val warnSnapshot = if (warnings.isEmpty()) "None" else warnings.joinToString("\n") { sanitizeSensitiveText(it) }
         return buildString {
             appendLine("=== Lantern SMS Crash Report ===")
             appendLine("Time: ${timestamp()}")
@@ -210,15 +212,26 @@ object CrashReporter {
             appendLine(warnSnapshot)
             appendLine()
             appendLine("Stack trace:")
-            appendLine(sw.toString())
+            appendLine(safeStackTrace)
         }
+    }
+
+    /** Redacts common API-key and bearer-token forms before diagnostics reach disk or logcat. */
+    private fun sanitizeSensitiveText(input: String): String {
+        var value = input
+        value = value.replace(Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[A-Za-z0-9._~+/=-]+"), "$1[REDACTED]")
+        value = value.replace(Regex("(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)(\\s*[:=]\\s*[\"']?)[^\\s,\"'&]+"), "$1$2[REDACTED]")
+        value = value.replace(Regex("AIza[0-9A-Za-z_-]{30,}"), "[REDACTED_GOOGLE_KEY]")
+        value = value.replace(Regex("sk-[A-Za-z0-9_-]{20,}"), "[REDACTED_API_KEY]")
+        value = value.replace(Regex("(?i)([?&]key=)[^&\\s]+"), "$1[REDACTED]")
+        return value
     }
 
     private fun rootCause(t: Throwable): Throwable {
         var cur = t
         var depth = 0
         while (cur.cause != null && cur.cause !== cur && depth < 12) {
-            cur = cur.cause!!
+            cur = cur.cause ?: break
             depth++
         }
         return cur

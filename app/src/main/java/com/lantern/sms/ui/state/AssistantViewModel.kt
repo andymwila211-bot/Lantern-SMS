@@ -59,6 +59,7 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
         if (clean.isEmpty() || _phase.value == AssistantPhase.THINKING) return
 
         viewModelScope.launch {
+            try {
             _phase.value = AssistantPhase.THINKING
             app.database.assistantMessageDao().insert(
                 AssistantMessageEntity(role = "user", content = clean)
@@ -110,7 +111,10 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
                 return@launch
             }
 
-            val resp = result.getOrThrow()
+            val resp = result.getOrNull() ?: run {
+                recordError("Assistant API returned an empty result.")
+                return@launch
+            }
             var replyText = resp.text
             var toolSummary: String? = null
             var extraQuotedContext: String? = null
@@ -190,8 +194,8 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
                     highThinking = prefs.assistantHighThinking,
                     modelOverride = prefs.assistantModelOverride
                 )
-                if (followRes.isSuccess) {
-                    replyText = followRes.getOrThrow().text.ifBlank { replyText }
+                followRes.getOrNull()?.text?.takeIf { it.isNotBlank() }?.let {
+                    replyText = it
                 }
             }
 
@@ -212,6 +216,9 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
             } else {
                 _phase.value = AssistantPhase.IDLE
             }
+            } catch (t: Throwable) {
+                recordError(t.message ?: "Unexpected assistant error.")
+            }
         }
     }
 
@@ -219,14 +226,18 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
         val pending = _pendingConfirmation.value ?: return
         _pendingConfirmation.value = null
         viewModelScope.launch {
-            val outcome = app.toolExecutor.confirmAndExecute(pending)
-            app.database.assistantMessageDao().insert(
-                AssistantMessageEntity(
-                    role = "assistant",
-                    content = outcome,
-                    toolSummary = "Confirmed: ${pending.toolName}"
+            try {
+                val outcome = app.toolExecutor.confirmAndExecute(pending)
+                app.database.assistantMessageDao().insert(
+                    AssistantMessageEntity(
+                        role = "assistant",
+                        content = outcome,
+                        toolSummary = "Confirmed: ${pending.toolName}"
+                    )
                 )
-            )
+            } catch (t: Throwable) {
+                recordError("Failed to execute ${pending.title.lowercase()}: ${t.message ?: "Unknown error"}")
+            }
         }
     }
 

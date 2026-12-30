@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
 import com.lantern.sms.data.local.LampRowMode
+import com.lantern.sms.ui.lantern.BubbleStyle
 import com.lantern.sms.data.local.LayoutMode
 import com.lantern.sms.data.local.ThemeMode
 import com.lantern.sms.ui.components.GlassIconButton
@@ -171,6 +173,24 @@ fun AppSettingsScreen(
                         selected = settings.lampRowMode == mode,
                         onClick = { onUpdateSettings { it.copy(lampRowMode = mode) } },
                         label = { Text(if (mode == LampRowMode.ORBS) "Lamp orbs" else "Plain list") }
+                    )
+                }
+            }
+            Text(
+                text = "Message bubble material",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BubbleStyle.values().forEach { style ->
+                    FilterChip(
+                        selected = settings.bubbleStyle == style,
+                        onClick = { onUpdateSettings { it.copy(bubbleStyle = style) } },
+                        label = { Text(style.label) }
                     )
                 }
             }

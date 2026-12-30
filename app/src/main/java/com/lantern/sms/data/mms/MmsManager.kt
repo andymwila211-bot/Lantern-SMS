@@ -24,6 +24,8 @@ class MmsManager(private val context: Context) {
 
     private fun pduCacheDir(): File = File(context.cacheDir, "mms").apply { mkdirs() }
 
+    private fun requestCodeFor(key: String): Int = (key.hashCode() and 0x3FFFFFFF) + 1000
+
     /**
      * Builds an `m-send-req` PDU with downscaled photo/attachment, exposes it via FileProvider,
      * and dispatches it through the system MMS API (`SmsManager.sendMultimediaMessage`).
@@ -85,7 +87,7 @@ class MmsManager(private val context: Context) {
 
         val sentIntent = PendingIntent.getBroadcast(
             context,
-            (localMessageId.toInt() * 17) + 3,
+            requestCodeFor("mms_sent_$localMessageId"),
             Intent(context, MmsActionReceiver::class.java).apply {
                 action = MmsActionReceiver.ACTION_MMS_SENT
                 putExtra(MmsActionReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
@@ -121,11 +123,15 @@ class MmsManager(private val context: Context) {
         )
         val downloadedIntent = PendingIntent.getBroadcast(
             context,
-            notification.transactionId.hashCode(),
+            requestCodeFor("mms_dl_${notification.transactionId}"),
             Intent(context, MmsActionReceiver::class.java).apply {
                 action = MmsActionReceiver.ACTION_MMS_DOWNLOADED
                 putExtra(MmsActionReceiver.EXTRA_PDU_PATH, targetFile.absolutePath)
                 putExtra(MmsActionReceiver.EXTRA_FALLBACK_FROM, notification.fromAddress.orEmpty())
+                putExtra(
+                    MmsActionReceiver.EXTRA_DEDUPE_KEY,
+                    notification.contentLocation.ifBlank { notification.transactionId }
+                )
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

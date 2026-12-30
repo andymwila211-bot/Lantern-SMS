@@ -6,6 +6,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import com.lantern.sms.ui.lantern.BubbleStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +78,8 @@ private val LAMP_COLOR_CHOICES = listOf(
 fun ConversationScreen(
     conversation: ConversationEntity,
     messages: List<MessageEntity>,
+    initialDraft: String = "",
+    onDraftChanged: (String) -> Unit = {},
     settings: AppSettingsState,
     isAllowListed: Boolean,
     lampLocked: Boolean,
@@ -86,10 +93,18 @@ fun ConversationScreen(
     onToggleAssistantTrusted: (Boolean) -> Unit,
     onDragSpeedChanged: (Float, Boolean) -> Unit,
     onSnapBack: () -> Unit,
+    onBubbleStylePicked: ((BubbleStyle) -> Unit)? = null,
+    onRetryFailed: ((MessageEntity) -> Unit)? = null,
+    onUndoPending: ((MessageEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable(conversation.threadId) { mutableStateOf(initialDraft) }
+    var hasLocalDraftEdits by rememberSaveable(conversation.threadId) { mutableStateOf(false) }
+    var sendLocked by rememberSaveable(conversation.threadId) { mutableStateOf(false) }
+    LaunchedEffect(conversation.threadId, initialDraft) {
+        if (!hasLocalDraftEdits && draft != initialDraft) draft = initialDraft
+    }
     var showLampOptions by remember { mutableStateOf(false) }
     val hazeState = rememberHazeState()
 
@@ -118,16 +133,23 @@ fun ConversationScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val nearBottom = lastVisible >= (messages.lastIndex - 3).coerceAtLeast(0)
+            if (nearBottom || messages.size <= 3) {
+                listState.animateScrollToItem(messages.lastIndex)
+            }
         }
     }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) {
+        if (uri != null && !sendLocked) {
+            sendLocked = true
             onSendMms(draft.trim().takeIf { it.isNotEmpty() }, uri)
             draft = ""
+            hasLocalDraftEdits = false
+            onDraftChanged("")
         }
     }
 
@@ -216,7 +238,10 @@ fun ConversationScreen(
                     FrostedGlassBubble(
                         message = msg,
                         lampPositionInRoot = rootLampCenter,
-                        reducedMotion = settings.reducedMotion
+                        reducedMotion = settings.reducedMotion,
+                        bubbleStyle = settings.bubbleStyle,
+                        onRetryFailed = onRetryFailed,
+                        onUndoPending = onUndoPending
                     )
                 }
             }
@@ -224,16 +249,27 @@ fun ConversationScreen(
             LanternComposer(
                 text = draft,
                 placeholder = "Write a message…",
-                onTextChange = { draft = it },
+                onTextChange = {
+                    draft = it
+                    if (it.isNotEmpty()) sendLocked = false
+                    hasLocalDraftEdits = true
+                    onDraftChanged(it)
+                },
                 onSend = {
                     val out = draft.trim()
-                    if (out.isNotEmpty()) {
+                    if (out.isNotEmpty() && !sendLocked) {
+                        sendLocked = true
                         onSendSms(out)
                         draft = ""
+                        hasLocalDraftEdits = false
+                        onDraftChanged("")
                     }
                 },
                 showAttachButton = true,
-                onAttachClick = { mediaPicker.launch("image/*") },
+                onAttachClick = {
+                    sendLocked = false
+                    mediaPicker.launch("image/*")
+                },
                 hazeState = hazeState
             )
         }
@@ -253,24 +289,55 @@ fun ConversationScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LAMP_COLOR_CHOICES.take(4).forEach { argb ->
+                            val selected = baseArgb == argb
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
                                     .background(Color(argb))
+                                    .border(
+                                        width = if (selected) 2.5.dp else 0.dp,
+                                        color = if (selected) Color.White else Color.Transparent,
+                                        shape = CircleShape
+                                    )
                                     .clickable { onLampColorPicked(argb) }
                             )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LAMP_COLOR_CHOICES.drop(4).forEach { argb ->
+                            val selected = baseArgb == argb
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
                                     .background(Color(argb))
+                                    .border(
+                                        width = if (selected) 2.5.dp else 0.dp,
+                                        color = if (selected) Color.White else Color.Transparent,
+                                        shape = CircleShape
+                                    )
                                     .clickable { onLampColorPicked(argb) }
                             )
+                        }
+                    }
+                    if (onBubbleStylePicked != null) {
+                        Text(
+                            text = "Bubble material",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BubbleStyle.values().forEach { style ->
+                                FilterChip(
+                                    selected = settings.bubbleStyle == style,
+                                    onClick = { onBubbleStylePicked(style) },
+                                    label = { Text(style.label) }
+                                )
+                            }
                         }
                     }
                     Row(

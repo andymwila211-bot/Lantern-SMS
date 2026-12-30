@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -141,7 +144,18 @@ fun LanternComposer(
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
                 cursorBrush = SolidColor(palette.lampAmber),
                 maxLines = 4,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (text.length >= 120) {
+            Text(
+                text = "${text.length}/160",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (text.length > 160) palette.lampCore else palette.textSecondary.copy(alpha = 0.72f),
+                modifier = Modifier.padding(end = 6.dp)
             )
         }
 

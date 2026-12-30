@@ -115,11 +115,11 @@ object AnalyticsEngine {
             val hourly = List(24) { idx -> hourlyArr?.optInt(idx, 0) ?: 0 }
 
             val kwArr = root.optJSONArray("top_keywords")
-            val keywords = List(kwArr?.length() ?: 0) { idx -> kwArr!!.optString(idx) }
+            val keywords = if (kwArr != null) List(kwArr.length()) { idx -> kwArr.optString(idx) } else emptyList()
 
             val ciArr = root.optJSONArray("contact_insights")
             val insights = List(ciArr?.length() ?: 0) { idx ->
-                val o = ciArr!!.getJSONObject(idx)
+                val o = ciArr?.optJSONObject(idx) ?: continue
                 ContactAnalyticsItem(
                     address = o.optString("address"),
                     displayName = o.optString("display_name"),
@@ -136,7 +136,7 @@ object AnalyticsEngine {
             }
 
             val recArr = root.optJSONArray("actionable_recommendations")
-            val recs = List(recArr?.length() ?: 0) { idx -> recArr!!.optString(idx) }
+            val recs = if (recArr != null) List(recArr.length()) { idx -> recArr.optString(idx) } else emptyList()
 
             AnalyticsSnapshot(
                 totalMessages = root.optInt("total_messages"),

@@ -1,6 +1,7 @@
 package com.lantern.sms.data.local
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -10,6 +11,8 @@ object MessageStatus {
     const val SENT = 2
     const val DELIVERED = 3
     const val FAILED = 4
+    const val CANCELLED = 5
+    const val DELIVERY_FAILED = 6
 }
 
 object MessageSource {
@@ -48,7 +51,8 @@ data class ConversationEntity(
     tableName = "messages",
     indices = [
         Index(value = ["threadId", "timestampMs"]),
-        Index(value = ["providerMessageId"])
+        Index(value = ["providerMessageId"]),
+        Index(value = ["dedupeKey"], unique = true)
     ]
 )
 data class MessageEntity(
@@ -65,6 +69,34 @@ data class MessageEntity(
     val isMms: Boolean = false,
     val attachmentUri: String? = null,
     val attachmentMimeType: String? = null,
+    val errorDetail: String? = null,
+    /** 0=queued, 1=dispatching, 2=accepted by SmsManager, 3=cancelled, 4=uncertain after crash. */
+    @ColumnInfo(defaultValue = "0") val dispatchState: Int = 0,
+    val dispatchAttemptAtMs: Long? = null,
+    @ColumnInfo(defaultValue = "0") val dispatchAttemptNumber: Int = 0,
+    val smsSubscriptionId: Int? = null,
+    val dedupeKey: String? = null,
+    val retryNotBeforeMs: Long? = null
+)
+
+
+@Entity(tableName = "conversation_drafts")
+data class ConversationDraftEntity(
+    @PrimaryKey val threadId: Long,
+    val body: String,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "sms_send_parts",
+    indices = [Index(value = ["messageId", "partIndex"], unique = true)]
+)
+data class SmsSendPartEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val messageId: Long,
+    val partIndex: Int,
+    val sentState: Int = 0, // 0=pending, 1=accepted, 2=failed
+    val deliveredState: Int = 0, // 0=pending, 1=delivered, 2=failed
     val errorDetail: String? = null
 )
 

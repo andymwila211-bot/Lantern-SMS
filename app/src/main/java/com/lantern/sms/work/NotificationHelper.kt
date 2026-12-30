@@ -22,6 +22,10 @@ object NotificationHelper {
     const val CHANNEL_REMINDERS = "lantern_reminders"
     const val KEY_INLINE_REPLY = "key_inline_reply"
 
+    fun notificationIdForThread(threadId: Long): Int {
+        return ((threadId xor (threadId ushr 32)).toInt() and 0x00FFFFFF) + 100
+    }
+
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
@@ -74,9 +78,10 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_OPEN_THREAD_ID, threadId)
         }
+        val baseId = notificationIdForThread(threadId)
         val openPending = PendingIntent.getActivity(
             context,
-            threadId.toInt(),
+            baseId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -97,7 +102,7 @@ object NotificationHelper {
         }
         val replyPending = PendingIntent.getBroadcast(
             context,
-            threadId.toInt() + 10_000,
+            baseId + 0x01000000,
             replyIntent,
             replyFlags
         )
@@ -108,7 +113,7 @@ object NotificationHelper {
         }
         val markReadPending = PendingIntent.getBroadcast(
             context,
-            threadId.toInt() + 20_000,
+            baseId + 0x02000000,
             markReadIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -133,11 +138,11 @@ object NotificationHelper {
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(threadId.toInt(), notification)
+            NotificationManagerCompat.from(context).notify(baseId, notification)
         }
     }
 
-    fun showAiAutoReplySent(
+    fun showAiAutoReplyQueued(
         context: Context,
         threadId: Long,
         contactName: String,
@@ -150,24 +155,25 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_OPEN_THREAD_ID, threadId)
         }
+        val aiNotifId = notificationIdForThread(threadId) + 0x03000000
         val openPending = PendingIntent.getActivity(
             context,
-            threadId.toInt() + 30_000,
+            aiNotifId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_AI_REPLIES)
             .setSmallIcon(R.drawable.ic_notification_lantern)
-            .setContentTitle("AI replied to $contactName")
-            .setContentText(preview)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("AI replied to $contactName: $replyText"))
+            .setContentTitle("AI reply queued for $contactName")
+            .setContentText("Undo is available briefly · $preview")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("AI reply queued for $contactName: $replyText"))
             .setContentIntent(openPending)
             .setAutoCancel(true)
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(threadId.toInt() + 30_000, notification)
+            NotificationManagerCompat.from(context).notify(aiNotifId, notification)
         }
     }
 
@@ -175,9 +181,10 @@ object NotificationHelper {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
         val openIntent = Intent(context, MainActivity::class.java)
+        val reminderNotifId = (id and 0x00FFFFFF) + 0x04000000
         val openPending = PendingIntent.getActivity(
             context,
-            id + 50_000,
+            reminderNotifId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -190,7 +197,7 @@ object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         runCatching {
-            NotificationManagerCompat.from(context).notify(id + 50_000, notification)
+            NotificationManagerCompat.from(context).notify(reminderNotifId, notification)
         }
     }
 }

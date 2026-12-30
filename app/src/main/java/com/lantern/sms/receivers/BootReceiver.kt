@@ -31,6 +31,8 @@ class BootReceiver : BroadcastReceiver() {
                     val remainingMin = (((since + delayMs) - now) / 60_000L).toInt().coerceAtLeast(1)
                     AutoReplyScheduler.scheduleIfNotPending(context, conv.threadId, remainingMin)
                 }
+            } catch (t: Throwable) {
+                android.util.Log.e("BootReceiver", "Failed to restore pending auto-replies", t)
             } finally {
                 pending.finish()
             }

@@ -24,8 +24,13 @@ class HeadlessSmsSendService : Service() {
             if (recipient.isNotEmpty() && message.isNotEmpty()) {
                 val app = applicationContext as LanternApp
                 CoroutineScope(Dispatchers.IO).launch {
-                    app.repository.sendSms(recipient, message, source = MessageSource.MANUAL)
-                    stopSelf(startId)
+                    try {
+                        app.repository.sendSms(recipient, message, source = MessageSource.MANUAL)
+                    } catch (t: Throwable) {
+                        android.util.Log.e("HeadlessSmsSend", "Headless SMS send failed", t)
+                    } finally {
+                        stopSelf(startId)
+                    }
                 }
                 return START_NOT_STICKY
             }

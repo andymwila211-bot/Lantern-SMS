@@ -13,51 +13,71 @@ import java.security.SecureRandom
  * Hardware/Keystore-backed encrypted storage for API keys, custom request headers,
  * and the SQLCipher database passphrase. Nothing stored here is ever logged or exported.
  *
- * Hardened against common Android Keystore / Samsung Android 11 startup failures:
- * retries once after resetting corrupt encrypted preference metadata, and if the device
- * Keystore itself is unusable, falls back to app-private SharedPreferences while
- * recording a visible warning in diagnostics instead of crashing silently on launch.
+ * Fails closed if Android Keystore-backed preferences cannot be opened. Legacy
+ * unencrypted fallback values are migrated only after encrypted storage is available;
+ * they are never used as a live fallback for API keys or the database passphrase.
  */
 class SecurePreferences(context: Context) {
     private val appContext: Context = context.applicationContext
-    private val prefs: SharedPreferences = createPrefsSafely(appContext)
 
     @Volatile
     var isEncrypted: Boolean = false
         private set
 
+    private val prefs: SharedPreferences = createPrefsSafely(appContext)
+
     private fun createPrefsSafely(context: Context): SharedPreferences {
-        try {
-            return createEncryptedPrefs(context).also {
+        return try {
+            createEncryptedPrefs(context).also { encrypted ->
+                migrateLegacyFallbackIfPresent(context, encrypted)
                 isEncrypted = true
                 CrashReporter.keystoreStatus = "Encrypted (Android Keystore)"
             }
-        } catch (firstError: Throwable) {
-            CrashReporter.recordWarning(
-                "Keystore",
-                "EncryptedSharedPreferences failed on first attempt; retrying after clearing cache",
-                firstError
-            )
-            runCatching {
-                File(context.filesDir.parent, "shared_prefs/$FILE_NAME.xml").delete()
-            }
-        }
-
-        try {
-            return createEncryptedPrefs(context).also {
-                isEncrypted = true
-                CrashReporter.keystoreStatus = "Encrypted (recovered after cache reset)"
-            }
-        } catch (secondError: Throwable) {
+        } catch (error: Throwable) {
             isEncrypted = false
-            val reason = "${secondError::class.java.simpleName}: ${secondError.message ?: "no detail"}"
-            CrashReporter.keystoreStatus = "Fallback (app-private unencrypted prefs): $reason"
+            CrashReporter.keystoreStatus = "Unavailable (secure storage locked)"
             CrashReporter.recordWarning(
                 "Keystore",
-                "Android Keystore unavailable; using app-private fallback preferences",
-                secondError
+                "Android Keystore encrypted preferences could not be opened. Unencrypted fallback is disabled.",
+                error
             )
-            return context.getSharedPreferences(FALLBACK_FILE_NAME, Context.MODE_PRIVATE)
+            throw IllegalStateException(
+                "Lantern secure storage is unavailable. The app refused to open API keys or database keys from unencrypted preferences. " +
+                    "Preserve this installation and do not clear app storage while recovering access.",
+                error
+            )
+        }
+    }
+
+    /** One-time migration of the old fallback file, but only after Keystore encryption works. */
+    private fun migrateLegacyFallbackIfPresent(context: Context, encrypted: SharedPreferences) {
+        val legacy = context.getSharedPreferences(FALLBACK_FILE_NAME, Context.MODE_PRIVATE)
+        val legacyValues = legacy.all
+        if (legacyValues.isEmpty()) return
+
+        val editor = encrypted.edit()
+        val current = encrypted.all
+        val currentDbKey = current[KEY_DB_PASSPHRASE] as? String
+        val legacyDbKey = legacyValues[KEY_DB_PASSPHRASE] as? String
+        if (currentDbKey != null && legacyDbKey != null && currentDbKey != legacyDbKey) {
+            throw IllegalStateException(
+                "Encrypted and legacy database keys conflict. Neither key store was overwritten or deleted."
+            )
+        }
+        legacyValues.forEach { (key, value) ->
+            if (!current.containsKey(key) && value is String) editor.putString(key, value)
+        }
+        if (!editor.commit()) {
+            throw IllegalStateException("Could not migrate legacy secure preferences into encrypted storage.")
+        }
+        // Keep the old file until the encrypted copy has been committed successfully.
+        val cleared = legacy.edit().clear().commit()
+        if (!cleared) {
+            throw IllegalStateException("Encrypted preferences were written, but the legacy plaintext key file could not be cleared.")
+        }
+        val legacyFile = File(context.filesDir.parent, "shared_prefs/$FALLBACK_FILE_NAME.xml")
+        if (legacyFile.exists() && !legacyFile.delete()) {
+            throw IllegalStateException("Encrypted preferences were written, but the legacy plaintext key file could not be erased.")
         }
     }
 
@@ -75,28 +95,36 @@ class SecurePreferences(context: Context) {
     }
 
     fun getOrCreateDatabasePassphrase(): ByteArray {
-        val existing = runCatching { prefs.getString(KEY_DB_PASSPHRASE, null) }.getOrNull()
-        if (!existing.isNullOrBlank()) {
+        val existing = prefs.getString(KEY_DB_PASSPHRASE, null)
+        if (existing != null) {
             val decoded = runCatching { Base64.decode(existing, Base64.NO_WRAP) }.getOrNull()
-            if (decoded != null && decoded.isNotEmpty()) {
-                return decoded
+            if (decoded == null || decoded.size != 32) {
+                throw IllegalStateException("The stored database encryption key is corrupt. It was not replaced.")
             }
+            return decoded
         }
+
+        if (appContext.getDatabasePath("lantern_sms_enc.db").exists()) {
+            throw IllegalStateException(
+                "The encrypted database exists but its stored key is missing. A replacement key was not generated; preserve the database for recovery."
+            )
+        }
+
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
-        runCatching {
-            prefs.edit()
-                .putString(KEY_DB_PASSPHRASE, Base64.encodeToString(bytes, Base64.NO_WRAP))
-                .apply()
-        }.onFailure { err ->
-            CrashReporter.recordWarning("Keystore", "Could not persist DB passphrase", err)
+        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val committed = prefs.edit().putString(KEY_DB_PASSPHRASE, encoded).commit()
+        if (!committed || prefs.getString(KEY_DB_PASSPHRASE, null) != encoded) {
+            throw IllegalStateException("Could not durably store the database encryption key. Database creation was refused.")
         }
         return bytes
     }
 
     fun setApiKey(profileId: String, apiKey: String) {
         runCatching {
-            prefs.edit().putString("$KEY_API_PREFIX$profileId", apiKey.trim()).apply()
+            if (!prefs.edit().putString("$KEY_API_PREFIX$profileId", apiKey.trim()).commit()) {
+                throw IllegalStateException("Encrypted API key storage did not commit.")
+            }
         }.onFailure { err ->
             CrashReporter.recordWarning("Keystore", "Failed saving API key", err)
         }
@@ -110,7 +138,9 @@ class SecurePreferences(context: Context) {
 
     fun deleteApiKey(profileId: String) {
         runCatching {
-            prefs.edit().remove("$KEY_API_PREFIX$profileId").apply()
+            if (!prefs.edit().remove("$KEY_API_PREFIX$profileId").commit()) {
+                throw IllegalStateException("Encrypted API key deletion did not commit.")
+            }
         }.onFailure { err ->
             CrashReporter.recordWarning("Keystore", "Failed deleting API key", err)
         }
@@ -118,7 +148,9 @@ class SecurePreferences(context: Context) {
 
     fun setExtraHeadersJson(profileId: String, headersJson: String) {
         runCatching {
-            prefs.edit().putString("$KEY_HEADERS_PREFIX$profileId", headersJson).apply()
+            if (!prefs.edit().putString("$KEY_HEADERS_PREFIX$profileId", headersJson).commit()) {
+                throw IllegalStateException("Encrypted request-header storage did not commit.")
+            }
         }.onFailure { err ->
             CrashReporter.recordWarning("Keystore", "Failed saving custom headers", err)
         }
@@ -128,14 +160,6 @@ class SecurePreferences(context: Context) {
         return runCatching {
             prefs.getString("$KEY_HEADERS_PREFIX$profileId", "{}") ?: "{}"
         }.getOrDefault("{}")
-    }
-
-    fun resetSecurityCache(): Boolean {
-        return runCatching {
-            val f1 = File(appContext.filesDir.parent, "shared_prefs/$FILE_NAME.xml").delete()
-            val f2 = File(appContext.filesDir.parent, "shared_prefs/$FALLBACK_FILE_NAME.xml").delete()
-            f1 || f2
-        }.getOrDefault(false)
     }
 
     companion object {

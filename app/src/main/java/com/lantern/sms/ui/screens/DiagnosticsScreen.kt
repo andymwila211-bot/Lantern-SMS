@@ -133,21 +133,12 @@ fun DiagnosticsScreen(
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    val deleted = runCatching { app.securePreferences.resetSecurityCache() }.getOrDefault(false)
-                    refreshKey++
-                    val msg = if (deleted) "Security cache reset (restart app to retry Keystore)"
-                    else "No cached security files found"
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(TablerIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Reset security cache", style = MaterialTheme.typography.labelLarge)
-            }
+            Text(
+                text = "Do not reset secure storage to troubleshoot a database error. The encryption key is required to read existing messages; preserve the app installation and copy the diagnostic report before recovery.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+            )
 
             GlassSectionHeader("Runtime health", icon = TablerIcons.ShieldCheck, modifier = Modifier.padding(top = 6.dp))
             StatusCard("Rust native core", CrashReporter.rustCoreStatus)

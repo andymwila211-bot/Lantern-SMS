@@ -70,6 +70,20 @@ fun LanternRoot(
     onRequestPermissions: () -> Unit
 ) {
     val settings by mainVm.settings.collectAsState()
+    var previousMasterAutoReply by remember { mutableStateOf(settings.masterAutoReplyEnabled) }
+    LaunchedEffect(settings.masterAutoReplyEnabled) {
+        if (previousMasterAutoReply != settings.masterAutoReplyEnabled) {
+            previousMasterAutoReply = settings.masterAutoReplyEnabled
+            mainVm.onMasterAutoReplyChanged(settings.masterAutoReplyEnabled)
+        }
+    }
+    var previousAutoReplyDelay by remember { mutableIntStateOf(settings.autoReplyDelayMinutes) }
+    LaunchedEffect(settings.autoReplyDelayMinutes) {
+        if (previousAutoReplyDelay != settings.autoReplyDelayMinutes) {
+            previousAutoReplyDelay = settings.autoReplyDelayMinutes
+            mainVm.rescheduleUnansweredRepliesForDelayChange(settings.autoReplyDelayMinutes)
+        }
+    }
     val conversations by mainVm.conversations.collectAsState()
     val allowListedIds by mainVm.allowListedThreadIds.collectAsState()
     val selectedThreadId by mainVm.selectedThreadId.collectAsState()
@@ -88,6 +102,7 @@ fun LanternRoot(
     val profiles by settingsVm.profiles.collectAsState()
     val allowList by settingsVm.allowList.collectAsState()
     val logs by mainVm.autoReplyLogs.collectAsState()
+    val drafts by mainVm.drafts.collectAsState()
     val testResult by settingsVm.testResult.collectAsState()
     val testing by settingsVm.testing.collectAsState()
     val contacts by settingsVm.contacts.collectAsState()
@@ -300,54 +315,67 @@ fun LanternRoot(
                                     onOpenSettings = { route = LanternRoute.SETTINGS },
                                     modifier = Modifier.weight(0.42f)
                                 )
-                                ConversationScreen(
-                                    conversation = selectedConv!!,
-                                    messages = selectedMsgs,
-                                    settings = settings,
-                                    isAllowListed = selectedConv!!.threadId in allowListedIds,
-                                    lampLocked = lampLocked,
-                                    showBackButton = false,
-                                    onBack = { mainVm.selectConversation(null) },
-                                    onSendSms = { mainVm.sendReply(selectedConv!!.address, it) },
-                                    onSendMms = { text, uri -> mainVm.sendMms(selectedConv!!.address, text, uri) },
-                                    onTogglePause = {
-                                        mainVm.toggleConversationPaused(
-                                            selectedConv!!.threadId,
-                                            !selectedConv!!.autoReplyPaused
-                                        )
-                                    },
-                                    onToggleLampLock = { mainVm.toggleLampLock() },
-                                    onLampColorPicked = { mainVm.setConversationLampColor(selectedConv!!.threadId, it) },
-                                    onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(selectedConv!!.threadId, it) },
-                                    onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
-                                    onSnapBack = { app.feedback.hapticSnap() },
-                                    modifier = Modifier.weight(0.58f)
-                                )
+                                selectedConv?.let { activeSplitConv ->
+                                    ConversationScreen(
+                                        conversation = activeSplitConv,
+                                        messages = selectedMsgs,
+                                        initialDraft = drafts[activeSplitConv.threadId].orEmpty(),
+                                        onDraftChanged = { mainVm.saveDraft(activeSplitConv.threadId, it) },
+                                        settings = settings,
+                                        isAllowListed = activeSplitConv.threadId in allowListedIds,
+                                        lampLocked = lampLocked,
+                                        showBackButton = false,
+                                        onBack = { mainVm.selectConversation(null) },
+                                        onSendSms = { mainVm.sendReply(activeSplitConv.address, it) },
+                                        onSendMms = { text, uri -> mainVm.sendMms(activeSplitConv.address, text, uri) },
+                                        onTogglePause = {
+                                            mainVm.toggleConversationPaused(
+                                                activeSplitConv.threadId,
+                                                !activeSplitConv.autoReplyPaused
+                                            )
+                                        },
+                                        onToggleLampLock = { mainVm.toggleLampLock() },
+                                        onLampColorPicked = { mainVm.setConversationLampColor(activeSplitConv.threadId, it) },
+                                        onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(activeSplitConv.threadId, it) },
+                                        onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
+                                        onSnapBack = { app.feedback.hapticSnap() },
+                                        onBubbleStylePicked = { style -> settingsVm.updateSettings { it.copy(bubbleStyle = style) } },
+                                        onRetryFailed = { failedMsg -> mainVm.retryFailedMessage(failedMsg) },
+                                        onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) },
+                                        modifier = Modifier.weight(0.58f)
+                                    )
+                                }
                             }
                         }
                     } else {
-                        if (selectedConv != null) {
+                        val activeConv = selectedConv
+                        if (activeConv != null) {
                             ConversationScreen(
-                                conversation = selectedConv!!,
+                                conversation = activeConv,
                                 messages = selectedMsgs,
+                                initialDraft = drafts[activeConv.threadId].orEmpty(),
+                                onDraftChanged = { mainVm.saveDraft(activeConv.threadId, it) },
                                 settings = settings,
-                                isAllowListed = selectedConv!!.threadId in allowListedIds,
+                                isAllowListed = activeConv.threadId in allowListedIds,
                                 lampLocked = lampLocked,
                                 showBackButton = true,
                                 onBack = { mainVm.selectConversation(null) },
-                                onSendSms = { mainVm.sendReply(selectedConv!!.address, it) },
-                                onSendMms = { text, uri -> mainVm.sendMms(selectedConv!!.address, text, uri) },
+                                onSendSms = { mainVm.sendReply(activeConv.address, it) },
+                                onSendMms = { text, uri -> mainVm.sendMms(activeConv.address, text, uri) },
                                 onTogglePause = {
                                     mainVm.toggleConversationPaused(
-                                        selectedConv!!.threadId,
-                                        !selectedConv!!.autoReplyPaused
+                                        activeConv.threadId,
+                                        !activeConv.autoReplyPaused
                                     )
                                 },
                                 onToggleLampLock = { mainVm.toggleLampLock() },
-                                onLampColorPicked = { mainVm.setConversationLampColor(selectedConv!!.threadId, it) },
-                                onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(selectedConv!!.threadId, it) },
+                                onLampColorPicked = { mainVm.setConversationLampColor(activeConv.threadId, it) },
+                                onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(activeConv.threadId, it) },
                                 onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
-                                onSnapBack = { app.feedback.hapticSnap() }
+                                onSnapBack = { app.feedback.hapticSnap() },
+                                onBubbleStylePicked = { style -> settingsVm.updateSettings { it.copy(bubbleStyle = style) } },
+                                onRetryFailed = { failedMsg -> mainVm.retryFailedMessage(failedMsg) },
+                                onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) }
                             )
                         } else {
                             ConversationListScreen(

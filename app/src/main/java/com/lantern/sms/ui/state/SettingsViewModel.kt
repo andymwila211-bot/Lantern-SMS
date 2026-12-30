@@ -98,12 +98,17 @@ class SettingsViewModel(private val app: LanternApp) : ViewModel() {
         viewModelScope.launch {
             _testing.value = true
             _testResult.value = null
-            val res = app.llmClient.testConnection(profile)
-            _testResult.value = res.fold(
-                onSuccess = { it },
-                onFailure = { "Error: ${it.message ?: "Connection failed"}" }
-            )
-            _testing.value = false
+            try {
+                val res = app.llmClient.testConnection(profile)
+                _testResult.value = res.fold(
+                    onSuccess = { it },
+                    onFailure = { "Error: ${it.message ?: "Connection failed"}" }
+                )
+            } catch (t: Throwable) {
+                _testResult.value = "Error: ${t.message ?: "Connection failed"}"
+            } finally {
+                _testing.value = false
+            }
         }
     }
 
@@ -120,17 +125,21 @@ class SettingsViewModel(private val app: LanternApp) : ViewModel() {
 
     fun importSettingsJson(json: String, onDone: (String) -> Unit) {
         viewModelScope.launch {
-            val res = SettingsExportImport.importFromJson(json)
-            if (res.isFailure) {
-                onDone("Import failed: ${res.exceptionOrNull()?.message}")
-                return@launch
+            try {
+                val res = SettingsExportImport.importFromJson(json)
+                val bundle = res.getOrNull()
+                if (bundle == null) {
+                    onDone("Import failed: ${res.exceptionOrNull()?.message ?: "Invalid settings JSON"}")
+                    return@launch
+                }
+                app.preferences.update(bundle.settingsPatch)
+                withContext(Dispatchers.IO) {
+                    bundle.profiles.forEach { app.database.providerProfileDao().upsert(it) }
+                }
+                onDone("Imported settings and ${bundle.profiles.size} profile(s). Add API keys manually.")
+            } catch (t: Throwable) {
+                onDone("Import failed: ${t.message ?: "Unexpected error"}")
             }
-            val bundle = res.getOrThrow()
-            app.preferences.update(bundle.settingsPatch)
-            withContext(Dispatchers.IO) {
-                bundle.profiles.forEach { app.database.providerProfileDao().upsert(it) }
-            }
-            onDone("Imported settings and ${bundle.profiles.size} profile(s). Add API keys manually.")
         }
     }
 

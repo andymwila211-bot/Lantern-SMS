@@ -37,6 +37,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         timestampMs = pair.second
                     )
                 }
+            } catch (t: Throwable) {
+                android.util.Log.e("SmsDeliverReceiver", "Failed to handle incoming SMS", t)
             } finally {
                 pendingResult.finish()
             }

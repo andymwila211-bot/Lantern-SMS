@@ -82,16 +82,22 @@ object MmsPduCodec {
         val ctHeader = "application/vnd.wap.multipart.related"
         writeTextString(out, ctHeader)
 
+        val attachmentExt = if (attachmentBytes != null && !attachmentMimeType.isNullOrBlank()) {
+            when {
+                attachmentMimeType.contains("png") -> "png"
+                attachmentMimeType.contains("gif") -> "gif"
+                else -> "jpg"
+            }
+        } else null
         val parts = ArrayList<Triple<String, String, ByteArray>>()
-        val smilBody = buildSmil(hasText = !text.isNullOrBlank(), hasMedia = attachmentBytes != null)
+        val smilBody = buildSmil(hasText = !text.isNullOrBlank(), mediaFileName = attachmentExt?.let { "attachment.$it" })
         parts.add(Triple("smil.xml", "application/smil", smilBody.toByteArray(StandardCharsets.UTF_8)))
 
         if (!text.isNullOrBlank()) {
             parts.add(Triple("text.txt", "text/plain; charset=utf-8", text.toByteArray(StandardCharsets.UTF_8)))
         }
-        if (attachmentBytes != null && !attachmentMimeType.isNullOrBlank()) {
-            val ext = if (attachmentMimeType.contains("png")) "png" else if (attachmentMimeType.contains("gif")) "gif" else "jpg"
-            parts.add(Triple("attachment.$ext", attachmentMimeType, attachmentBytes))
+        if (attachmentBytes != null && !attachmentMimeType.isNullOrBlank() && attachmentExt != null) {
+            parts.add(Triple("attachment.$attachmentExt", attachmentMimeType, attachmentBytes))
         }
 
         // Multipart body (WAP-230-WSP)
@@ -270,13 +276,13 @@ object MmsPduCodec {
         return ParsedRetrieveConf(fromAddr, parts)
     }
 
-    private fun buildSmil(hasText: Boolean, hasMedia: Boolean): String {
+    private fun buildSmil(hasText: Boolean, mediaFileName: String?): String {
         val body = buildString {
             append("<smil><head><layout><root-layout/>")
-            if (hasMedia) append("<region id=\"Image\" fit=\"meet\" top=\"0\" left=\"0\" height=\"80%\" width=\"100%\"/>")
+            if (mediaFileName != null) append("<region id=\"Image\" fit=\"meet\" top=\"0\" left=\"0\" height=\"80%\" width=\"100%\"/>")
             if (hasText) append("<region id=\"Text\" top=\"80%\" left=\"0\" height=\"20%\" width=\"100%\"/>")
             append("</layout></head><body><par dur=\"5000ms\">")
-            if (hasMedia) append("<img src=\"attachment.jpg\" region=\"Image\"/>")
+            if (mediaFileName != null) append("<img src=\"$mediaFileName\" region=\"Image\"/>")
             if (hasText) append("<text src=\"text.txt\" region=\"Text\"/>")
             append("</par></body></smil>")
         }
@@ -323,14 +329,17 @@ object MmsPduCodec {
     }
 
     private fun readUintVar(pdu: ByteArray, start: Int): Pair<Int, Int> {
-        var result = 0
+        var result = 0L
         var i = start
-        while (i < pdu.size) {
+        var count = 0
+        while (i < pdu.size && count < 5) {
             val b = pdu[i++].toInt() and 0xFF
-            result = (result shl 7) or (b and 0x7F)
+            result = (result shl 7) or (b and 0x7F).toLong()
+            count++
             if ((b and 0x80) == 0) break
         }
-        return result to i
+        val safe = result.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        return safe to i
     }
 
     private fun readValueLength(pdu: ByteArray, start: Int): Pair<Int, Int> {

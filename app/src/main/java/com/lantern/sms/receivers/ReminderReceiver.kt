@@ -13,7 +13,8 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_REMINDER_ID, 0L)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "Lantern Reminder"
-        NotificationHelper.showReminder(context, id.toInt(), title)
+        val safeId = ((id xor (id ushr 32)).toInt() and 0x00FFFFFF)
+        NotificationHelper.showReminder(context, safeId, title)
 
         if (id > 0L) {
             val pending = goAsync()
@@ -21,6 +22,8 @@ class ReminderReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     app.database.reminderDao().markCompleted(id)
+                } catch (t: Throwable) {
+                    android.util.Log.e("ReminderReceiver", "Failed to mark reminder completed", t)
                 } finally {
                     pending.finish()
                 }

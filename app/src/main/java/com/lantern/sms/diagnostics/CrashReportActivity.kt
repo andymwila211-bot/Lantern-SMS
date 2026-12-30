@@ -17,7 +17,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.lantern.sms.MainActivity
-import java.io.File
 
 /**
  * Standalone `:crash` process activity using pure Android Views (zero Compose/Room/SQLCipher/Rust deps)
@@ -84,20 +83,22 @@ class CrashReportActivity : Activity() {
         buttonRow.addView(restartBtn, LinearLayout.LayoutParams(0, px(48), 1f))
         root.addView(buttonRow)
 
-        val resetBtn = styledButton("Reset security cache & restart", "#FF332222", "#FFFFC9C2") {
-            // Only clears potentially corrupted Android Keystore EncryptedSharedPreferences metadata.
-            runCatching { File(filesDir.parent, "shared_prefs/lantern_secure_store.xml").delete() }
-            CrashReporter.clearLastCrash(this)
-            Toast.makeText(this, "Security cache cleared — restarting…", Toast.LENGTH_SHORT).show()
-            restartMainApp()
+        val lowerSummary = summary.lowercase()
+        if (lowerSummary.contains("encrypted database") ||
+            lowerSummary.contains("sqlcipher") ||
+            lowerSummary.contains("database locked") ||
+            lowerSummary.contains("database failed to open") ||
+            lowerSummary.contains("database key") ||
+            lowerSummary.contains("secure storage") ||
+            lowerSummary.contains("keystore")) {
+            val recoveryNotice = TextView(this).apply {
+                text = "SECURE STORAGE RECOVERY\n\nLantern refused to open the message database without encryption and will not create a plaintext replacement. The existing database file is being preserved by this startup path. Do not clear app storage or uninstall the app: doing so may permanently destroy the encryption key needed to read existing messages. Keep this installation intact and save the diagnostic report for recovery support."
+                setTextColor(Color.parseColor("#FFFFD7A8"))
+                textSize = 13f
+                setPadding(0, px(8), 0, px(16))
+            }
+            root.addView(recoveryNotice)
         }
-        root.addView(
-            resetBtn,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                px(48)
-            ).apply { bottomMargin = px(14) }
-        )
 
         val label = TextView(this).apply {
             text = "Technical details (tap Copy error above to share):"

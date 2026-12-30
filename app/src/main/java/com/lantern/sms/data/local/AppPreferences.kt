@@ -3,6 +3,7 @@ package com.lantern.sms.data.local
 import android.content.Context
 import android.content.SharedPreferences
 import com.lantern.sms.R
+import com.lantern.sms.ui.lantern.BubbleStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,7 @@ data class AppSettingsState(
     val lockNightScene: Boolean = false,
     val layoutMode: LayoutMode = LayoutMode.AUTO,
     val lampRowMode: LampRowMode = LampRowMode.ORBS,
+    val bubbleStyle: BubbleStyle = BubbleStyle.JELLY,
     val cobwebsEnabled: Boolean = true,
     val dustMotesEnabled: Boolean = true,
     val flickerEnabled: Boolean = true,
@@ -82,16 +84,19 @@ class AppPreferences(private val context: Context) {
             assistantModelOverride = prefs.getString("assistant_model_override", "") ?: "",
             appLockEnabled = prefs.getBoolean("app_lock", false),
             themeMode = runCatching {
-                ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.DARK.name)!!)
+                ThemeMode.valueOf((prefs.getString("theme_mode", ThemeMode.DARK.name) ?: ThemeMode.DARK.name))
             }.getOrDefault(ThemeMode.DARK),
             dynamicColorEnabled = prefs.getBoolean("dynamic_color", false),
             lockNightScene = prefs.getBoolean("lock_night_scene", false),
             layoutMode = runCatching {
-                LayoutMode.valueOf(prefs.getString("layout_mode", LayoutMode.AUTO.name)!!)
+                LayoutMode.valueOf((prefs.getString("layout_mode", LayoutMode.AUTO.name) ?: LayoutMode.AUTO.name))
             }.getOrDefault(LayoutMode.AUTO),
             lampRowMode = runCatching {
-                LampRowMode.valueOf(prefs.getString("lamp_row_mode", LampRowMode.ORBS.name)!!)
+                LampRowMode.valueOf((prefs.getString("lamp_row_mode", LampRowMode.ORBS.name) ?: LampRowMode.ORBS.name))
             }.getOrDefault(LampRowMode.ORBS),
+            bubbleStyle = runCatching {
+                BubbleStyle.valueOf((prefs.getString("bubble_style", BubbleStyle.JELLY.name) ?: BubbleStyle.JELLY.name))
+            }.getOrDefault(BubbleStyle.JELLY),
             cobwebsEnabled = prefs.getBoolean("cobwebs", true),
             dustMotesEnabled = prefs.getBoolean("dust_motes", true),
             flickerEnabled = prefs.getBoolean("flicker", true),
@@ -132,6 +137,7 @@ class AppPreferences(private val context: Context) {
             .putBoolean("lock_night_scene", next.lockNightScene)
             .putString("layout_mode", next.layoutMode.name)
             .putString("lamp_row_mode", next.lampRowMode.name)
+            .putString("bubble_style", next.bubbleStyle.name)
             .putBoolean("cobwebs", next.cobwebsEnabled)
             .putBoolean("dust_motes", next.dustMotesEnabled)
             .putBoolean("flicker", next.flickerEnabled)

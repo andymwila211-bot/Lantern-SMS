@@ -40,7 +40,8 @@ class AssistantToolExecutor(
         allowListOnly: Boolean
     ): ToolExecutionOutcome {
         val validationRaw = LanternNative.validateToolCall(toolName, argsJson, originIsOwnerCommand)
-        val validation = JSONObject(validationRaw)
+        val validation = runCatching { JSONObject(validationRaw) }.getOrNull()
+            ?: return ToolExecutionOutcome.Blocked("Tool validation returned an unreadable response.")
         if (!validation.optBoolean("allowed", false)) {
             return ToolExecutionOutcome.Blocked(
                 validation.optString("reason", "Tool call blocked by safety guard.")

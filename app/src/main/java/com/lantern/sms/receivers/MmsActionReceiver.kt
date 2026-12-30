@@ -8,6 +8,7 @@ import com.lantern.sms.LanternApp
 import com.lantern.sms.data.local.MessageStatus
 import com.lantern.sms.data.mms.MmsImageProcessor
 import com.lantern.sms.data.mms.MmsPduCodec
+import com.lantern.sms.domain.PhoneNormalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ class MmsActionReceiver : BroadcastReceiver() {
                     ACTION_MMS_DOWNLOADED -> {
                         val pduPath = intent.getStringExtra(EXTRA_PDU_PATH) ?: return@launch
                         val fallbackFrom = intent.getStringExtra(EXTRA_FALLBACK_FROM).orEmpty()
+                        val dedupeKey = intent.getStringExtra(EXTRA_DEDUPE_KEY)
                         val file = File(pduPath)
                         if (resultCode == Activity.RESULT_OK && file.exists()) {
                             val bytes = file.readBytes()
@@ -52,7 +54,7 @@ class MmsActionReceiver : BroadcastReceiver() {
 
                             val text = parsed.parts
                                 .filter { it.text != null }
-                                .joinToString(" ") { it.text!!.trim() }
+                                .mapNotNull { it.text?.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
                                 .trim()
 
                             val mediaPart = parsed.parts.firstOrNull {
@@ -70,12 +72,15 @@ class MmsActionReceiver : BroadcastReceiver() {
                                 body = text,
                                 attachmentPath = savedPath,
                                 mimeType = mediaPart?.contentType,
-                                timestampMs = System.currentTimeMillis()
+                                timestampMs = System.currentTimeMillis(),
+                                dedupeKey = dedupeKey?.let { "${PhoneNormalizer.normalize(from)}|$it" }
                             )
                         }
                         runCatching { file.delete() }
                     }
                 }
+            } catch (t: Throwable) {
+                android.util.Log.e("MmsActionReceiver", "MMS broadcast handling failed", t)
             } finally {
                 pendingResult.finish()
             }
@@ -88,5 +93,6 @@ class MmsActionReceiver : BroadcastReceiver() {
         const val EXTRA_LOCAL_MSG_ID = "extra_local_msg_id"
         const val EXTRA_PDU_PATH = "extra_pdu_path"
         const val EXTRA_FALLBACK_FROM = "extra_fallback_from"
+        const val EXTRA_DEDUPE_KEY = "extra_dedupe_key"
     }
 }

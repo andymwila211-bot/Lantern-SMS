@@ -129,6 +129,13 @@ class LlmClient(private val securePrefs: SecurePreferences) {
         }
 
         val endpoint = buildEndpointUrl(profile.baseUrl)
+        // API keys and message contents must never be sent over clear-text HTTP.
+        // Enforce this at the transport boundary, not only in the settings UI.
+        if (!endpoint.startsWith("https://", ignoreCase = true)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Insecure or invalid endpoint for '${profile.name}'. HTTPS is required.")
+            )
+        }
         val model = modelOverride.trim().ifEmpty { profile.modelName.trim() }
         val timeoutSec = profile.timeoutSeconds.coerceIn(5, 180).toLong()
 
@@ -219,7 +226,11 @@ class LlmClient(private val securePrefs: SecurePreferences) {
         modelUsed: String,
         thinkingLevelUsed: String
     ): LlmResponse {
-        val root = JSONObject(rawBody)
+        val root = try {
+            JSONObject(rawBody)
+        } catch (e: org.json.JSONException) {
+            throw IOException("Provider returned non-JSON response (check base URL or proxy).", e)
+        }
         val choices = root.optJSONArray("choices")
             ?: throw IOException("Response missing 'choices' array.")
         if (choices.length() == 0) {

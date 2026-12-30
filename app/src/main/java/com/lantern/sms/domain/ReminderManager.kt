@@ -27,9 +27,10 @@ class ReminderManager(
             putExtra(ReminderReceiver.EXTRA_REMINDER_ID, id)
             putExtra(ReminderReceiver.EXTRA_TITLE, title.trim())
         }
+        val requestCode = ((id xor (id ushr 32)).toInt() and 0x00FFFFFF) + 0x04000000
         val pi = PendingIntent.getBroadcast(
             context,
-            id.toInt(),
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

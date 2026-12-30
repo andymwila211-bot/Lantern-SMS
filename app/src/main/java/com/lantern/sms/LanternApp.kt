@@ -14,10 +14,14 @@ import com.lantern.sms.data.provider.SmsProviderBridge
 import com.lantern.sms.data.repository.MessagingRepository
 import com.lantern.sms.diagnostics.CrashReporter
 import com.lantern.sms.domain.AssistantToolExecutor
+import com.lantern.sms.domain.AutoReplyRules
 import com.lantern.sms.domain.ReminderManager
 import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.network.LlmClient
 import com.lantern.sms.work.NotificationHelper
+import com.lantern.sms.work.AutoReplyScheduler
+import com.lantern.sms.work.SmsDispatchScheduler
+import com.lantern.sms.work.SmsOutboxWatchdogScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +104,96 @@ class LanternApp : Application() {
                 NotificationHelper.ensureChannels(this)
             }.onFailure { err ->
                 CrashReporter.recordWarning("Notifications", "Could not create notification channels", err)
+            }
+
+            // A process death after the dispatch claim is ambiguous: SmsManager may or
+            // may not have accepted the message. Never auto-send it again; flag it for
+            // user reconciliation after a conservative grace period.
+            appScope.launch {
+                runCatching {
+                    database.messageDao().markOldInterruptedDispatchesUncertain(
+                        System.currentTimeMillis() - 10 * 60_000L
+                    )
+                }.onFailure { err ->
+                    CrashReporter.recordWarning("SMS outbox", "Could not reconcile interrupted dispatches", err)
+                }
+            }
+            runCatching { SmsOutboxWatchdogScheduler.ensureScheduled(this) }
+                .onFailure { err -> CrashReporter.recordWarning("SMS outbox", "Could not schedule outbox watchdog", err) }
+
+            appScope.launch {
+                runCatching {
+                    database.messageDao().getIncomingSmsMissingProviderIds().forEach { incoming ->
+                        val providerId = smsBridge.insertIncomingSms(
+                            incoming.address,
+                            incoming.body,
+                            incoming.timestampMs,
+                            read = incoming.isRead
+                        )
+                        if (providerId != null) {
+                            database.messageDao().updateProviderMessageId(incoming.id, providerId)
+                        }
+                    }
+                }.onFailure { err ->
+                    CrashReporter.recordWarning("SMS provider", "Could not reconcile incoming SMS mirror rows", err)
+                }
+            }
+
+            appScope.launch {
+                runCatching {
+                    database.messageDao().getQueuedSmsForRecovery().forEach { queued ->
+                        if (queued.providerMessageId == null) {
+                            val providerId = smsBridge.insertOutgoingSms(
+                                queued.address, queued.body, queued.timestampMs
+                            )
+                            database.messageDao().updateProviderMessageId(queued.id, providerId)
+                        }
+                        SmsDispatchScheduler.enqueue(this@LanternApp, queued.id)
+                    }
+                }.onFailure { err ->
+                    CrashReporter.recordWarning("SMS outbox", "Could not restore queued SMS dispatch work", err)
+                }
+            }
+
+            // Restore unanswered timers even if the process died after the Room update
+            // but before WorkManager enqueue / pendingWorkId persistence completed.
+            appScope.launch {
+                runCatching {
+                    val prefs = preferences.state.value
+                    val unanswered = database.conversationDao().getUnansweredConversations()
+                    if (!prefs.masterAutoReplyEnabled) {
+                        unanswered.forEach { conv ->
+                            AutoReplyScheduler.cancel(this@LanternApp, conv.threadId)
+                            database.conversationDao().setPendingWorkId(conv.threadId, null)
+                        }
+                    } else {
+                        val allowList = database.allowListDao().getAll()
+                        val now = System.currentTimeMillis()
+                        unanswered.forEach { conv ->
+                            val eligibility = AutoReplyRules.evaluateEligibility(
+                                masterEnabled = prefs.masterAutoReplyEnabled,
+                                address = conv.address,
+                                conversation = conv,
+                                allowList = allowList,
+                                delayMinutes = prefs.autoReplyDelayMinutes,
+                                nowMs = now
+                            )
+                            if (eligibility.eligible) {
+                                val since = conv.unansweredSinceMs ?: now
+                                val remaining = (((since + prefs.autoReplyDelayMinutes.coerceAtLeast(1) * 60_000L - now) / 60_000L)
+                                    .toInt().coerceAtLeast(1))
+                                val workId = AutoReplyScheduler.scheduleIfNotPending(
+                                    this@LanternApp, conv.threadId, remaining
+                                )
+                                if (workId.isNotBlank()) {
+                                    database.conversationDao().setPendingWorkId(conv.threadId, workId)
+                                }
+                            }
+                        }
+                    }
+                }.onFailure { err ->
+                    CrashReporter.recordWarning("Auto-reply", "Could not restore unanswered timers", err)
+                }
             }
 
             // Seed default LLM provider profiles off the main thread after DB instance exists.

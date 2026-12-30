@@ -345,10 +345,10 @@ fun AiSettingsScreen(
                                 name = name.trim(),
                                 baseUrl = baseUrl.trim(),
                                 modelName = modelName.trim(),
-                                temperature = temperature.toFloat(),
-                                maxOutputTokens = maxTokens.toInt(),
-                                timeoutSeconds = timeoutSec.toInt(),
-                                contextMessageCount = contextCount.toInt(),
+                                temperature = temperature.toFloatOrNull()?.coerceIn(0f, 2f) ?: 0.4f,
+                                maxOutputTokens = maxTokens.toIntOrNull()?.coerceIn(16, 16384) ?: 256,
+                                timeoutSeconds = timeoutSec.toIntOrNull()?.coerceIn(5, 180) ?: 25,
+                                contextMessageCount = contextCount.toIntOrNull()?.coerceIn(1, 50) ?: 10,
                                 supportsToolCalling = supportsTools
                             )
                             onSaveProfile(updated, apiKey.trim(), extraHeaders.trim().ifEmpty { "{}" })
@@ -372,14 +372,15 @@ fun AiSettingsScreen(
                                 validationError = err
                                 return@TextButton
                             }
+                            validationError = null
                             val candidate = selectedProfile.copy(
                                 name = name.trim(),
                                 baseUrl = baseUrl.trim(),
                                 modelName = modelName.trim(),
-                                temperature = temperature.toFloat(),
-                                maxOutputTokens = maxTokens.toInt(),
-                                timeoutSeconds = timeoutSec.toInt(),
-                                contextMessageCount = contextCount.toInt(),
+                                temperature = temperature.toFloatOrNull()?.coerceIn(0f, 2f) ?: 0.4f,
+                                maxOutputTokens = maxTokens.toIntOrNull()?.coerceIn(16, 16384) ?: 256,
+                                timeoutSeconds = timeoutSec.toIntOrNull()?.coerceIn(5, 180) ?: 25,
+                                contextMessageCount = contextCount.toIntOrNull()?.coerceIn(1, 50) ?: 10,
                                 supportsToolCalling = supportsTools
                             )
                             onSaveProfile(candidate, apiKey.trim(), extraHeaders.trim().ifEmpty { "{}" })
