@@ -94,8 +94,10 @@ fun FrostedGlassBubble(
     val isAssistant = message.source == MessageSource.ASSISTANT_REQUEST
     val hasImageAttachment = !message.attachmentUri.isNullOrBlank() &&
         (message.attachmentMimeType?.startsWith("image/") != false)
-    val useProcedural = bubbleStyle != BubbleStyle.FROSTED && !palette.highContrast
-    val bakeTextIntoSurface = useProcedural && !hasImageAttachment
+    val useProcedural = bubbleStyle != BubbleStyle.FROSTED
+    // Keep the selected material even in accessibility mode; only the typography
+    // changes to the palette contrast colour instead of being baked into the bitmap.
+    val bakeTextIntoSurface = useProcedural && !hasImageAttachment && !palette.highContrast
 
     var centerInRoot by remember { mutableStateOf(Offset.Zero) }
     var bubbleSizePx by remember { mutableStateOf(IntSize.Zero) }
@@ -108,7 +110,7 @@ fun FrostedGlassBubble(
     }
 
     val textColor = when {
-        !useProcedural -> defaultTextColor
+        !useProcedural || palette.highContrast -> defaultTextColor
         bubbleStyle == BubbleStyle.JELLY -> if (!isSent) Color(0xFFE8F8FF) else Color(0xFFFFEECE)
         bubbleStyle == BubbleStyle.STONE -> if (!isSent) Color(0xFF141618) else Color(0xFF201810)
         bubbleStyle == BubbleStyle.WOOD -> if (!isSent) Color(0xFF2C180A) else Color(0xFF1C0E06)
@@ -202,14 +204,19 @@ fun FrostedGlassBubble(
     // Keep the bubble hidden until its selected procedural material is ready.
     // This avoids briefly showing the previous/fallback material during style swaps.
     val materialReady = !useProcedural || proceduralBitmap?.let { !it.isRecycled } == true
-    val scaleAlpha by animateFloatAsState(
-        targetValue = if (materialReady || reducedMotion) 1f else 0f,
+    val animatedMaterialAlpha by animateFloatAsState(
+        // Never reveal the placeholder surface while the selected material is rendering.
+        targetValue = if (materialReady) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = if (reducedMotion) Spring.DampingRatioNoBouncy else 0.75f,
+            dampingRatio = 0.82f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "bubbleMaterialReady"
     )
+    // Reduced motion removes the fade but still waits for the selected material.
+    val scaleAlpha = if (reducedMotion) {
+        if (materialReady) 1f else 0f
+    } else animatedMaterialAlpha
 
     val surfaceTextReady = bakeTextIntoSurface && proceduralBitmap?.let { !it.isRecycled } == true
     val overlayTextAlpha = if (surfaceTextReady) 0f else 1f

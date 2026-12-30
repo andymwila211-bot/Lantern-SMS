@@ -70,7 +70,7 @@ object ProceduralBubbleEngine {
         val qw = ((bodyWidthPx.coerceIn(72, 920) + 3) / 4) * 4
         val qh = ((bodyHeightPx.coerceIn(48, 680) + 3) / 4) * 4
         val variant = BubbleVariationPicker.variantFor(style, seed)
-        val key = "${style.name}_${if (isSent) 1 else 0}_${qw}x${qh}_${seed}_${variant.name}_${metaText.hashCode()}_${labelText.orEmpty().hashCode()}"
+        val key = "${style.name}_${if (isSent) 1 else 0}_${qw}x${qh}_${seed}_${variant.name}_${bodyText.hashCode()}_${metaText.hashCode()}_${labelText.orEmpty().hashCode()}_${bodyTextSizePx.toBits()}_${metaTextSizePx.toBits()}_${padLeftPx.toBits()}_${padTopPx.toBits()}_${padRightPx.toBits()}"
 
         cache.get(key)?.let { return it }
 

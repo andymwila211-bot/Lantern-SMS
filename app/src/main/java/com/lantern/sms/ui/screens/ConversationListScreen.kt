@@ -275,7 +275,8 @@ fun ConversationListScreen(
                     selectedThreadId = selectedThreadId,
                     delayMinutes = settings.autoReplyDelayMinutes,
                     cobwebsEnabled = settings.cobwebsEnabled,
-                    onSelectConversation = onSelectConversation
+                    onSelectConversation = onSelectConversation,
+                    bubbleStyle = settings.bubbleStyle
                 )
             }
 
@@ -494,29 +495,46 @@ private fun ConversationRowCard(
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Dual-rim glowing glass avatar orb
-            Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(46.dp)) {
-                    val alpha = if (isAllowListed || isSelected) 0.96f * flame else 0.62f * flame
+            // Contact medallion inherits the active bubble material's visual language.
+            val materialPair = when (settings.bubbleStyle) {
+                com.lantern.sms.ui.lantern.BubbleStyle.FROSTED -> Color(0xFF8BAFC5) to Color(0xFF263B4C)
+                com.lantern.sms.ui.lantern.BubbleStyle.JELLY -> Color(0xFF8BE2E8) to Color(0xFF17677A)
+                com.lantern.sms.ui.lantern.BubbleStyle.STONE -> Color(0xFFC2C8CE) to Color(0xFF555D66)
+                com.lantern.sms.ui.lantern.BubbleStyle.WOOD -> Color(0xFFE0B17C) to Color(0xFF754321)
+                com.lantern.sms.ui.lantern.BubbleStyle.STAMP -> Color(0xFFF0DFC0) to Color(0xFF92724D)
+            }
+            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Canvas(modifier = Modifier.size(48.dp)) {
                     val r = size.minDimension / 2f
+                    val active = if (isSelected) 1f else 0.92f
+                    val (highlight, shadow) = materialPair
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0f to palette.lampCore.copy(alpha = 0.86f * alpha),
-                            0.58f to baseColor.copy(alpha = 0.92f * alpha),
-                            1f to baseColor.copy(alpha = 0.24f * alpha)
+                            0f to highlight.copy(alpha = active),
+                            0.56f to baseColor.copy(alpha = 0.88f),
+                            1f to shadow.copy(alpha = 0.98f)
                         ),
                         radius = r * 0.94f
                     )
                     drawCircle(
-                        color = palette.lampCore.copy(alpha = if (isSelected) 0.65f else 0.26f),
-                        radius = r * 0.96f,
-                        style = Stroke(width = if (isSelected) 2.2f else 1.2f)
+                        color = highlight.copy(alpha = if (isSelected) 0.95f else 0.72f),
+                        radius = r * 0.94f,
+                        style = Stroke(width = if (isSelected) 2.4f else 1.6f)
                     )
+                    // Material-specific inner sheen gives the mode a consistent identity.
+                    if (settings.bubbleStyle == com.lantern.sms.ui.lantern.BubbleStyle.JELLY ||
+                        settings.bubbleStyle == com.lantern.sms.ui.lantern.BubbleStyle.FROSTED) {
+                        drawCircle(
+                            brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
+                            radius = r * 0.72f,
+                            center = androidx.compose.ui.geometry.Offset(r * 0.72f, r * 0.56f)
+                        )
+                    }
                 }
                 Text(
                     text = conv.displayName.trim().firstOrNull()?.uppercase() ?: "?",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1A1106)
+                    color = Color(0xFF17120D)
                 )
             }
 

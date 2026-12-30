@@ -278,6 +278,7 @@ fun LanternRoot(
                                 cobwebsEnabled = settings.cobwebsEnabled,
                                 masterAutoReplyOn = settings.masterAutoReplyEnabled,
                                 onSelectConversation = { mainVm.selectConversation(it) },
+                                bubbleStyle = settings.bubbleStyle,
                                 onOpenAssistant = { route = LanternRoute.ASSISTANT },
                                 onOpenAnalytics = { route = LanternRoute.ANALYTICS },
                                 onOpenSettings = { route = LanternRoute.SETTINGS }

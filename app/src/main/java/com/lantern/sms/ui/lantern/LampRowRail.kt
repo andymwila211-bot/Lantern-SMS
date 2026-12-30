@@ -60,13 +60,20 @@ fun LampOrbButton(
     delayMinutes: Int,
     cobwebsEnabled: Boolean,
     onClick: () -> Unit,
+    bubbleStyle: BubbleStyle = BubbleStyle.JELLY,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
-    val baseArgb = conv.customLampColor ?: LanternNative.hashLampColor(conv.displayName)
     val now = System.currentTimeMillis()
     val recentAiFlicker = (now - conv.lastAiFlickerMs) in 0L..8_000L
-    val lampColor = if (recentAiFlicker) palette.aiGlassEdge else Color(baseArgb)
+    val styleTint = when (bubbleStyle) {
+        BubbleStyle.FROSTED -> Color(0xFF8BAFC5)
+        BubbleStyle.JELLY -> Color(0xFF70DCE5)
+        BubbleStyle.STONE -> Color(0xFF9BA4AD)
+        BubbleStyle.WOOD -> Color(0xFFC18A55)
+        BubbleStyle.STAMP -> Color(0xFFE0C89E)
+    }
+    val lampColor = if (recentAiFlicker) palette.aiGlassEdge else styleTint
 
     val unansweredMs = if (conv.lastMessageIsIncoming && conv.unansweredSinceMs != null) {
         (now - conv.unansweredSinceMs).coerceAtLeast(0L)
@@ -175,6 +182,7 @@ fun VerticalLampRail(
     cobwebsEnabled: Boolean,
     masterAutoReplyOn: Boolean,
     onSelectConversation: (Long) -> Unit,
+    bubbleStyle: BubbleStyle = BubbleStyle.JELLY,
     onOpenAssistant: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -237,7 +245,8 @@ fun VerticalLampRail(
                         isAllowListed = true,
                         delayMinutes = delayMinutes,
                         cobwebsEnabled = cobwebsEnabled,
-                        onClick = { onSelectConversation(conv.threadId) }
+                        onClick = { onSelectConversation(conv.threadId) },
+                        bubbleStyle = bubbleStyle
                     )
                 }
             }
@@ -249,7 +258,8 @@ fun VerticalLampRail(
                         isAllowListed = false,
                         delayMinutes = delayMinutes,
                         cobwebsEnabled = cobwebsEnabled,
-                        onClick = { onSelectConversation(conv.threadId) }
+                        onClick = { onSelectConversation(conv.threadId) },
+                        bubbleStyle = bubbleStyle
                     )
                 }
             }
@@ -284,6 +294,7 @@ fun HorizontalLampStrip(
     delayMinutes: Int,
     cobwebsEnabled: Boolean,
     onSelectConversation: (Long) -> Unit,
+    bubbleStyle: BubbleStyle = BubbleStyle.JELLY,
     modifier: Modifier = Modifier
 ) {
     val ordered = conversations.sortedByDescending { it.threadId in allowListedSet }
@@ -299,7 +310,8 @@ fun HorizontalLampStrip(
                 isAllowListed = conv.threadId in allowListedSet,
                 delayMinutes = delayMinutes,
                 cobwebsEnabled = cobwebsEnabled,
-                onClick = { onSelectConversation(conv.threadId) }
+                onClick = { onSelectConversation(conv.threadId) },
+                bubbleStyle = bubbleStyle
             )
         }
     }
