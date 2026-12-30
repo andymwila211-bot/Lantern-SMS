@@ -197,7 +197,7 @@ fun ConversationListScreen(
             // Search is the primary discovery control and stays directly above the list.
 
             if (conversations.isNotEmpty()) {
-                Box(
+                GlassSurface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),

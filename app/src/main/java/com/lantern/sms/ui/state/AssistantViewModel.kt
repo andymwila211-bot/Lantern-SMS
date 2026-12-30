@@ -8,6 +8,7 @@ import com.lantern.sms.data.local.AssistantMessageEntity
 import com.lantern.sms.domain.AutoReplyRules
 import com.lantern.sms.domain.AssistantAgent
 import com.lantern.sms.domain.PendingToolConfirmation
+import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.network.ChatTurn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
