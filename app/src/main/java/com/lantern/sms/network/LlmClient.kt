@@ -143,6 +143,7 @@ class LlmClient(private val securePrefs: SecurePreferences) {
             .connectTimeout(timeoutSec, TimeUnit.SECONDS)
             .readTimeout(timeoutSec, TimeUnit.SECONDS)
             .writeTimeout(timeoutSec, TimeUnit.SECONDS)
+            .callTimeout(timeoutSec, TimeUnit.SECONDS)
             .build()
 
         val payload = JSONObject().apply {
@@ -154,6 +155,21 @@ class LlmClient(private val securePrefs: SecurePreferences) {
                     put("content", turn.content)
                     if (!turn.toolCallId.isNullOrBlank()) {
                         put("tool_call_id", turn.toolCallId)
+                    }
+                    if (!turn.name.isNullOrBlank()) put("name", turn.name)
+                    if (turn.toolCalls.isNotEmpty()) {
+                        put("tool_calls", JSONArray().apply {
+                            turn.toolCalls.forEach { call ->
+                                put(JSONObject().apply {
+                                    put("id", call.id)
+                                    put("type", "function")
+                                    put("function", JSONObject().apply {
+                                        put("name", call.name)
+                                        put("arguments", call.argumentsJson)
+                                    })
+                                })
+                            }
+                        })
                     }
                 })
             }
@@ -173,6 +189,8 @@ class LlmClient(private val securePrefs: SecurePreferences) {
             if (enableTools) {
                 put("tools", LlmValidation.buildAssistantToolsJson())
                 put("tool_choice", "auto")
+                // Sequential calls keep approval boundaries and tool-result correlation explicit.
+                put("parallel_tool_calls", false)
             }
         }
 
@@ -195,7 +213,14 @@ class LlmClient(private val securePrefs: SecurePreferences) {
                 }
 
                 client.newCall(requestBuilder.build()).execute().use { response ->
-                    val rawBody = response.body?.string().orEmpty()
+                    val bodySource = response.body?.source()
+                    if (bodySource != null) {
+                        bodySource.request(MAX_RESPONSE_BYTES + 1L)
+                        if (bodySource.buffer.size > MAX_RESPONSE_BYTES.toLong()) {
+                            return@withContext Result.failure(IOException("Provider response exceeded the ${MAX_RESPONSE_BYTES / 1024} KB safety limit."))
+                        }
+                    }
+                    val rawBody = bodySource?.readUtf8().orEmpty()
                     if (!response.isSuccessful) {
                         val msg = extractErrorMessage(rawBody, response.code)
                         if (response.code == 429 || response.code >= 500) {
@@ -314,6 +339,7 @@ class LlmClient(private val securePrefs: SecurePreferences) {
     }
 
     companion object {
+        private const val MAX_RESPONSE_BYTES = 1024 * 1024
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 }

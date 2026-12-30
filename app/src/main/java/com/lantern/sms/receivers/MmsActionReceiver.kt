@@ -25,14 +25,22 @@ class MmsActionReceiver : BroadcastReceiver() {
                     ACTION_MMS_SENT -> {
                         val localMsgId = intent.getLongExtra(EXTRA_LOCAL_MSG_ID, -1L)
                         val pduPath = intent.getStringExtra(EXTRA_PDU_PATH)
+                        val attemptNumber = intent.getIntExtra(EXTRA_ATTEMPT_NUMBER, -1)
                         if (localMsgId > 0L) {
+                            val current = app.database.messageDao().getById(localMsgId)
+                            if (current == null || attemptNumber != current.dispatchAttemptNumber) {
+                                if (!pduPath.isNullOrBlank()) runCatching { File(pduPath).delete() }
+                                return@launch
+                            }
                             if (resultCode == Activity.RESULT_OK) {
-                                app.database.messageDao().updateStatus(localMsgId, MessageStatus.SENT)
+                                app.database.messageDao().markSentIfSending(localMsgId)
+                                app.database.messageDao().getById(localMsgId)?.let { sent ->
+                                    app.smsBridge.updateOutgoingSmsType(sent.providerMessageId, android.provider.Telephony.Sms.MESSAGE_TYPE_SENT)
+                                }
                             } else {
-                                app.database.messageDao().updateStatus(
+                                app.database.messageDao().markMmsFailedForRetry(
                                     localMsgId,
-                                    MessageStatus.FAILED,
-                                    "MMS send failed (code $resultCode). Check carrier APN settings."
+                                    "MMS carrier service reported failure (code $resultCode). Check carrier/APN settings."
                                 )
                             }
                         }
@@ -91,6 +99,7 @@ class MmsActionReceiver : BroadcastReceiver() {
         const val ACTION_MMS_SENT = "com.lantern.sms.ACTION_MMS_SENT"
         const val ACTION_MMS_DOWNLOADED = "com.lantern.sms.ACTION_MMS_DOWNLOADED"
         const val EXTRA_LOCAL_MSG_ID = "extra_local_msg_id"
+        const val EXTRA_ATTEMPT_NUMBER = "extra_attempt_number"
         const val EXTRA_PDU_PATH = "extra_pdu_path"
         const val EXTRA_FALLBACK_FROM = "extra_fallback_from"
         const val EXTRA_DEDUPE_KEY = "extra_dedupe_key"

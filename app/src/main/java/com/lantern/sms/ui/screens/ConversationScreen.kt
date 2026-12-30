@@ -37,14 +37,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
@@ -85,8 +92,8 @@ fun ConversationScreen(
     lampLocked: Boolean,
     showBackButton: Boolean,
     onBack: () -> Unit,
-    onSendSms: (String) -> Unit,
-    onSendMms: (String?, Uri) -> Unit,
+    onSendSms: (String, (Boolean) -> Unit) -> Unit,
+    onSendMms: (String?, Uri, (Boolean) -> Unit) -> Unit,
     onTogglePause: () -> Unit,
     onToggleLampLock: () -> Unit,
     onLampColorPicked: (Int) -> Unit,
@@ -96,6 +103,7 @@ fun ConversationScreen(
     onBubbleStylePicked: ((BubbleStyle) -> Unit)? = null,
     onRetryFailed: ((MessageEntity) -> Unit)? = null,
     onUndoPending: ((MessageEntity) -> Unit)? = null,
+    onLoadOlderMessages: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
@@ -131,12 +139,24 @@ fun ConversationScreen(
     )
 
     val listState = rememberLazyListState()
+    var initialPositioned by remember(conversation.threadId) { mutableStateOf(false) }
+    LaunchedEffect(conversation.threadId, listState) {
+        snapshotFlow { if (initialPositioned) listState.firstVisibleItemIndex else Int.MAX_VALUE }
+            .distinctUntilChanged()
+            .filter { it <= 1 }
+            .collect { onLoadOlderMessages() }
+    }
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val nearBottom = lastVisible >= (messages.lastIndex - 3).coerceAtLeast(0)
-            if (nearBottom || messages.size <= 3) {
-                listState.animateScrollToItem(messages.lastIndex)
+            if (!initialPositioned) {
+                // Open at the newest message; history pagination is triggered only
+                // after the owner intentionally scrolls back to the top.
+                listState.scrollToItem(messages.lastIndex)
+                initialPositioned = true
+            } else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val nearBottom = lastVisible >= (messages.lastIndex - 3).coerceAtLeast(0)
+                if (nearBottom) listState.animateScrollToItem(messages.lastIndex)
             }
         }
     }
@@ -146,10 +166,19 @@ fun ConversationScreen(
     ) { uri: Uri? ->
         if (uri != null && !sendLocked) {
             sendLocked = true
-            onSendMms(draft.trim().takeIf { it.isNotEmpty() }, uri)
-            draft = ""
-            hasLocalDraftEdits = false
-            onDraftChanged("")
+            val submittedDraft = draft
+            onSendMms(submittedDraft.trim().takeIf { it.isNotEmpty() }, uri) { queued ->
+                if (queued) {
+                    draft = ""
+                    hasLocalDraftEdits = false
+                    onDraftChanged("")
+                } else {
+                    sendLocked = false
+                    draft = submittedDraft
+                    hasLocalDraftEdits = true
+                    onDraftChanged(submittedDraft)
+                }
+            }
         }
     }
 
@@ -174,78 +203,103 @@ fun ConversationScreen(
             }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            HangingLampHeader(
-                title = conversation.displayName,
-                subtitle = subtitle,
-                lampColor = lampColor,
-                flameIntensity = flame,
-                cobwebStrands = cobwebs,
-                isLocked = lampLocked,
-                isFixed = settings.lampFixed,
-                reducedMotion = settings.reducedMotion,
-                showBackButton = showBackButton,
-                isPaused = conversation.autoReplyPaused,
-                onToggleLock = onToggleLampLock,
-                onBack = onBack,
-                onTogglePause = onTogglePause,
-                onDragSpeedChanged = onDragSpeedChanged,
-                onSnapBack = onSnapBack,
-                onLampCenterChanged = { lampOffsetFromCenter = it }
-            )
+            var overlayHeaderHeightPx by remember(conversation.threadId) { mutableIntStateOf(0) }
+            val density = LocalDensity.current
+            val headerTopPadding = with(density) { overlayHeaderHeightPx.toDp() }
 
-            // Quiet frosted inline contact controls chip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
+            // The message viewport extends behind the fixed header. Its top padding
+            // only establishes the initial resting position; scrolling carries older
+            // bubbles underneath the translucent header instead of clipping them.
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.surfaceElevated.copy(alpha = 0.55f))
-                        .border(0.75.dp, specularGlassBorder(accent = lampColor), RoundedCornerShape(50))
-                        .clickable { showLampOptions = true }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        .fillMaxSize()
+                        .hazeSource(state = hazeState),
+                    contentPadding = PaddingValues(
+                        start = 16.dp, end = 16.dp,
+                        top = if (overlayHeaderHeightPx > 0) headerTopPadding + 12.dp else 240.dp,
+                        bottom = 18.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = TablerIcons.Palette,
-                        contentDescription = null,
-                        tint = lampColor,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "Lamp options",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textSecondary
-                    )
+                    items(messages, key = { it.id }) { msg ->
+                        FrostedGlassBubble(
+                            message = msg,
+                            lampPositionInRoot = rootLampCenter,
+                            reducedMotion = settings.reducedMotion,
+                            bubbleStyle = settings.bubbleStyle,
+                            onRetryFailed = onRetryFailed,
+                            onUndoPending = onUndoPending
+                        )
+                    }
                 }
-            }
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .hazeSource(state = hazeState),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(messages, key = { it.id }) { msg ->
-                    FrostedGlassBubble(
-                        message = msg,
-                        lampPositionInRoot = rootLampCenter,
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to palette.sceneBackground.copy(alpha = 0.96f),
+                                0.68f to palette.sceneBackground.copy(alpha = 0.78f),
+                                1f to palette.sceneBackground.copy(alpha = 0.04f)
+                            )
+                        )
+                        .onGloballyPositioned { overlayHeaderHeightPx = it.size.height }
+                ) {
+                    HangingLampHeader(
+                        title = conversation.displayName,
+                        subtitle = subtitle,
+                        lampColor = lampColor,
+                        flameIntensity = flame,
+                        cobwebStrands = cobwebs,
+                        isLocked = lampLocked,
+                        isFixed = settings.lampFixed,
                         reducedMotion = settings.reducedMotion,
-                        bubbleStyle = settings.bubbleStyle,
-                        onRetryFailed = onRetryFailed,
-                        onUndoPending = onUndoPending
+                        showBackButton = showBackButton,
+                        isPaused = conversation.autoReplyPaused,
+                        onToggleLock = onToggleLampLock,
+                        onBack = onBack,
+                        onTogglePause = onTogglePause,
+                        onDragSpeedChanged = onDragSpeedChanged,
+                        onSnapBack = onSnapBack,
+                        onLampCenterChanged = { lampOffsetFromCenter = it }
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.surfaceElevated.copy(alpha = 0.55f))
+                                .border(0.75.dp, specularGlassBorder(accent = lampColor), RoundedCornerShape(50))
+                                .clickable { showLampOptions = true }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(imageVector = TablerIcons.Palette, contentDescription = null,
+                                tint = lampColor, modifier = Modifier.size(13.dp))
+                            Text("Lamp options", style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary)
+                        }
+                    }
                 }
             }
 
+            // The composer is a persistent action area, visually separated from history.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.textSecondary.copy(alpha = 0.12f))
+            )
             LanternComposer(
                 text = draft,
                 placeholder = "Write a message…",
@@ -259,10 +313,17 @@ fun ConversationScreen(
                     val out = draft.trim()
                     if (out.isNotEmpty() && !sendLocked) {
                         sendLocked = true
-                        onSendSms(out)
-                        draft = ""
-                        hasLocalDraftEdits = false
-                        onDraftChanged("")
+                        onSendSms(out) { queued ->
+                            if (queued) {
+                                draft = ""
+                                hasLocalDraftEdits = false
+                                onDraftChanged("")
+                            } else {
+                                sendLocked = false
+                                hasLocalDraftEdits = true
+                                onDraftChanged(draft)
+                            }
+                        }
                     }
                 },
                 showAttachButton = true,

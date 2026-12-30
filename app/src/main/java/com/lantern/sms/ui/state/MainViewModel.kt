@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -92,12 +93,38 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    private val olderPages = MutableStateFlow<Map<Long, List<MessageEntity>>>(emptyMap())
+    private val exhaustedHistory = mutableSetOf<Long>()
+    private val historyLoadMutex = Mutex()
+
     val selectedMessages: StateFlow<List<MessageEntity>> = _selectedThreadId
         .flatMapLatest { id ->
             if (id == null) flowOf(emptyList())
-            else app.database.messageDao().observeThread(id)
+            else combine(app.database.messageDao().observeThread(id), olderPages) { recent, older ->
+                (older[id].orEmpty() + recent).distinctBy { it.id }.sortedWith(
+                    compareBy<MessageEntity> { it.timestampMs }.thenBy { it.id }
+                )
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Loads an older keyset page when the reader reaches the top of the current window. */
+    fun loadOlderMessages() {
+        val threadId = _selectedThreadId.value ?: return
+        if (threadId in exhaustedHistory) return
+        viewModelScope.launch(Dispatchers.IO) {
+            historyLoadMutex.withLock {
+                if (threadId in exhaustedHistory || _selectedThreadId.value != threadId) return@withLock
+                val current = selectedMessages.value
+                val oldest = current.firstOrNull() ?: return@withLock
+                val page = app.database.messageDao().getOlderPage(
+                    threadId = threadId, beforeTimestamp = oldest.timestampMs, beforeId = oldest.id, limit = 100
+                ).asReversed()
+                if (page.isEmpty()) exhaustedHistory += threadId
+                else olderPages.value = olderPages.value + (threadId to (page + olderPages.value[threadId].orEmpty()).distinctBy { it.id })
+            }
+        }
+    }
 
     private val _analytics = MutableStateFlow(AnalyticsSnapshot())
     val analytics: StateFlow<AnalyticsSnapshot> = _analytics.asStateFlow()
@@ -134,13 +161,16 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
         }
     }
 
-    fun sendReply(address: String, body: String) {
+    fun sendReply(address: String, body: String, onQueued: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val res = runCatching {
                 app.repository.sendSms(address, body, source = MessageSource.MANUAL)
             }.getOrElse { Result.failure(it) }
             if (res.isFailure) {
-                _statusMessage.value = res.exceptionOrNull()?.message ?: "Failed to send SMS."
+                _statusMessage.value = res.exceptionOrNull()?.message ?: "Could not queue SMS. Your draft was kept."
+                onQueued(false)
+            } else {
+                onQueued(true)
             }
         }
     }
@@ -148,7 +178,13 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
     fun retryFailedMessage(message: MessageEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             if (message.isMms) {
-                _statusMessage.value = "MMS retry is not yet supported by the SMS outbox."
+                val claimed = app.database.messageDao().claimFailedMmsForRetry(message.id)
+                if (claimed == 0) return@launch
+                runCatching { com.lantern.sms.work.MmsDispatchScheduler.enqueue(app, message.id) }
+                    .onFailure { error ->
+                        app.database.messageDao().updateStatus(message.id, com.lantern.sms.data.local.MessageStatus.FAILED, error.message ?: "Could not schedule MMS retry")
+                        _statusMessage.value = error.message ?: "Could not schedule MMS retry."
+                    }
                 return@launch
             }
             // Atomic claim prevents two rapid Retry taps from dispatching the same SMS twice.
@@ -180,9 +216,12 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
     /** Returns true only when cancellation won the race before SmsManager dispatch. */
     fun undoPendingSms(messageId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            val changed = app.database.messageDao().cancelQueuedDispatch(messageId)
+            val message = app.database.messageDao().getById(messageId)
+            val changed = if (message?.isMms == true) app.database.messageDao().cancelQueuedMmsDispatch(messageId)
+                else app.database.messageDao().cancelQueuedDispatch(messageId)
             if (changed > 0) {
-                SmsDispatchScheduler.cancel(app, messageId)
+                if (message?.isMms == true) com.lantern.sms.work.MmsDispatchScheduler.cancel(app, messageId)
+                else SmsDispatchScheduler.cancel(app, messageId)
                 app.database.messageDao().getById(messageId)?.let { msg ->
                     app.smsBridge.deleteOutgoingSmsRow(msg.providerMessageId)
                 }
@@ -193,13 +232,16 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
         }
     }
 
-    fun sendMms(address: String, text: String?, uri: Uri) {
+    fun sendMms(address: String, text: String?, uri: Uri, onQueued: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val res = runCatching {
                 app.repository.sendMms(address, text, uri)
             }.getOrElse { Result.failure(it) }
             if (res.isFailure) {
-                _statusMessage.value = res.exceptionOrNull()?.message ?: "Failed to send MMS."
+                _statusMessage.value = res.exceptionOrNull()?.message ?: "Could not queue MMS. Your draft was kept."
+                onQueued(false)
+            } else {
+                onQueued(true)
             }
         }
     }

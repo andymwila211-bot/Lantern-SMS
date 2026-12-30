@@ -326,8 +326,8 @@ fun LanternRoot(
                                         lampLocked = lampLocked,
                                         showBackButton = false,
                                         onBack = { mainVm.selectConversation(null) },
-                                        onSendSms = { mainVm.sendReply(activeSplitConv.address, it) },
-                                        onSendMms = { text, uri -> mainVm.sendMms(activeSplitConv.address, text, uri) },
+                                        onSendSms = { body, done -> mainVm.sendReply(activeSplitConv.address, body, done) },
+                                        onSendMms = { text, uri, done -> mainVm.sendMms(activeSplitConv.address, text, uri, done) },
                                         onTogglePause = {
                                             mainVm.toggleConversationPaused(
                                                 activeSplitConv.threadId,
@@ -342,6 +342,7 @@ fun LanternRoot(
                                         onBubbleStylePicked = { style -> settingsVm.updateSettings { it.copy(bubbleStyle = style) } },
                                         onRetryFailed = { failedMsg -> mainVm.retryFailedMessage(failedMsg) },
                                         onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) },
+                                        onLoadOlderMessages = { mainVm.loadOlderMessages() },
                                         modifier = Modifier.weight(0.58f)
                                     )
                                 }
@@ -360,8 +361,8 @@ fun LanternRoot(
                                 lampLocked = lampLocked,
                                 showBackButton = true,
                                 onBack = { mainVm.selectConversation(null) },
-                                onSendSms = { mainVm.sendReply(activeConv.address, it) },
-                                onSendMms = { text, uri -> mainVm.sendMms(activeConv.address, text, uri) },
+                                onSendSms = { body, done -> mainVm.sendReply(activeConv.address, body, done) },
+                                onSendMms = { text, uri, done -> mainVm.sendMms(activeConv.address, text, uri, done) },
                                 onTogglePause = {
                                     mainVm.toggleConversationPaused(
                                         activeConv.threadId,
@@ -375,7 +376,8 @@ fun LanternRoot(
                                 onSnapBack = { app.feedback.hapticSnap() },
                                 onBubbleStylePicked = { style -> settingsVm.updateSettings { it.copy(bubbleStyle = style) } },
                                 onRetryFailed = { failedMsg -> mainVm.retryFailedMessage(failedMsg) },
-                                onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) }
+                                onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) },
+                                onLoadOlderMessages = { mainVm.loadOlderMessages() }
                             )
                         } else {
                             ConversationListScreen(

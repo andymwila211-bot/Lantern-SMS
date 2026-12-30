@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +60,13 @@ fun AllowListScreen(
 ) {
     val palette = LocalLanternPalette.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredEntries = remember(entries, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) entries else entries.filter {
+            it.displayName.contains(q, true) || it.normalizedNumber.contains(q, true)
+        }
+    }
     var showPickerDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { onLoadContacts() }
@@ -113,12 +121,40 @@ fun AllowListScreen(
             }
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            singleLine = true,
+            label = { Text("Search allowed contacts", color = palette.textSecondary) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedBorderColor = palette.lampAmber,
+                unfocusedBorderColor = palette.hairline,
+                focusedLabelColor = palette.lampAmber,
+                unfocusedLabelColor = palette.textSecondary,
+                cursorColor = palette.lampAmber
+            )
+        )
+
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(entries, key = { it.id }) { entry ->
+            if (filteredEntries.isEmpty()) {
+                item {
+                    Text(
+                        if (searchQuery.isBlank()) "No allowed contacts yet. Add a number or choose someone from contacts."
+                        else "No allowed contacts match “$searchQuery”.",
+                        color = palette.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp)
+                    )
+                }
+            }
+            items(filteredEntries, key = { it.id }) { entry ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

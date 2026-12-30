@@ -68,8 +68,11 @@ interface ConversationDao {
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages WHERE threadId = :threadId ORDER BY timestampMs ASC")
+    @Query("SELECT * FROM (SELECT * FROM messages WHERE threadId = :threadId ORDER BY timestampMs DESC LIMIT 300) ORDER BY timestampMs ASC")
     fun observeThread(threadId: Long): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE threadId = :threadId AND (timestampMs < :beforeTimestamp OR (timestampMs = :beforeTimestamp AND id < :beforeId)) ORDER BY timestampMs DESC, id DESC LIMIT :limit")
+    suspend fun getOlderPage(threadId: Long, beforeTimestamp: Long, beforeId: Long, limit: Int = 100): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): MessageEntity?
@@ -89,11 +92,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE providerMessageId = :providerId AND isMms = :isMms LIMIT 1")
     suspend fun findByProviderId(providerId: Long, isMms: Boolean): MessageEntity?
 
-    @Query("SELECT * FROM messages WHERE isIncoming = 1 AND isMms = 0 AND address = :address AND body = :body AND timestampMs = :timestampMs LIMIT 1")
-    suspend fun findDuplicateIncomingSms(address: String, body: String, timestampMs: Long): MessageEntity?
-
-    suspend fun insertIncomingSmsIfAbsent(message: MessageEntity): Long? {
-        if (findDuplicateIncomingSms(message.address, message.body, message.timestampMs) != null) return null
+    /** Unique dedupeKey index is the concurrency boundary; no check-then-insert race. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIncomingSmsIfAbsent(message: MessageEntity): Long {
         return insert(message)
     }
 
@@ -128,6 +129,10 @@ interface MessageDao {
     @Query("UPDATE messages SET dispatchState = 4, errorDetail = :error WHERE id = :id AND dispatchState = 1 AND status = 1")
     suspend fun markDispatchUncertain(id: Long, error: String): Int
 
+    /** A multipart send with at least one accepted part has an ambiguous overall outcome. */
+    @Query("UPDATE messages SET dispatchState = 4, errorDetail = :error WHERE id = :id AND status = 1 AND dispatchState IN (1, 2)")
+    suspend fun markPartiallySentUncertain(id: Long, error: String): Int
+
     /** Undo succeeds only before the worker claims dispatch. */
     @Query("UPDATE messages SET dispatchState = 3, status = 5, errorDetail = 'Cancelled before carrier dispatch' WHERE id = :id AND dispatchState = 0 AND status = 1")
     suspend fun cancelQueuedDispatch(id: Long): Int
@@ -138,6 +143,18 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE isIncoming = 0 AND isMms = 0 AND status = 1 AND dispatchState = 0 ORDER BY timestampMs ASC")
     suspend fun getQueuedSmsForRecovery(): List<MessageEntity>
 
+    @Query("SELECT * FROM messages WHERE isIncoming = 0 AND isMms = 1 AND status = 1 AND dispatchState = 0 ORDER BY timestampMs ASC")
+    suspend fun getQueuedMmsForRecovery(): List<MessageEntity>
+
+    @Query("UPDATE messages SET dispatchState = 1, dispatchAttemptAtMs = :now, dispatchAttemptNumber = dispatchAttemptNumber + 1 WHERE id = :id AND isMms = 1 AND dispatchState = 0 AND status = 1")
+    suspend fun claimQueuedMmsDispatch(id: Long, now: Long): Int
+
+    @Query("UPDATE messages SET status = 1, dispatchState = 0, dispatchAttemptAtMs = NULL, errorDetail = NULL WHERE id = :id AND isMms = 1 AND status = 4 AND dispatchState IN (0, 3)")
+    suspend fun claimFailedMmsForRetry(id: Long): Int
+
+    @Query("UPDATE messages SET dispatchState = 3, status = 5, errorDetail = 'Cancelled before MMS carrier dispatch' WHERE id = :id AND isMms = 1 AND dispatchState = 0 AND status = 1")
+    suspend fun cancelQueuedMmsDispatch(id: Long): Int
+
     // Atomic status transitions prevent late/out-of-order callbacks from downgrading a terminal state.
     @Query("UPDATE messages SET status = 2, errorDetail = NULL WHERE id = :id AND status = 1")
     suspend fun markSentIfSending(id: Long): Int
@@ -147,6 +164,12 @@ interface MessageDao {
 
     @Query("UPDATE messages SET status = 4, errorDetail = :error WHERE id = :id AND status NOT IN (3, 5, 6)")
     suspend fun markFailedUnlessDelivered(id: Long, error: String): Int
+
+    @Query("UPDATE messages SET status = 4, dispatchState = 0, errorDetail = :error WHERE id = :id AND isMms = 1 AND status NOT IN (3, 5, 6)")
+    suspend fun markMmsFailedForRetry(id: Long, error: String): Int
+
+    @Query("SELECT * FROM messages WHERE isIncoming = 0 AND isMms = 0 AND providerMessageId IS NULL AND status IN (1, 2, 3, 4, 6) ORDER BY timestampMs ASC LIMIT 200")
+    suspend fun getOutgoingSmsMissingProviderIds(): List<MessageEntity>
 
     @Query("UPDATE messages SET status = 6, errorDetail = :error WHERE id = :id AND status IN (1, 2)")
     suspend fun markDeliveryFailedUnlessDelivered(id: Long, error: String): Int

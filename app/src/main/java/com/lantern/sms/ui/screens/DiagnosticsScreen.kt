@@ -24,10 +24,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +62,8 @@ fun DiagnosticsScreen(
     val palette = LocalLanternPalette.current
     val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    val query = searchQuery.trim()
 
     val warnings = remember(refreshKey) { CrashReporter.getWarnings(context) }
     val lastCrash = remember(refreshKey) { CrashReporter.readLastCrash(context) }
@@ -89,6 +94,24 @@ fun DiagnosticsScreen(
                 color = palette.textPrimary
             )
         }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            singleLine = true,
+            label = { Text("Search diagnostics", color = palette.textSecondary) },
+            placeholder = { Text("Try database, Keystore, crash or warning") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedBorderColor = palette.lampAmber,
+                unfocusedBorderColor = palette.hairline,
+                focusedLabelColor = palette.lampAmber,
+                unfocusedLabelColor = palette.textSecondary,
+                cursorColor = palette.lampAmber
+            )
+        )
 
         Column(
             modifier = Modifier
@@ -140,11 +163,14 @@ fun DiagnosticsScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
             )
 
-            GlassSectionHeader("Runtime health", icon = TablerIcons.ShieldCheck, modifier = Modifier.padding(top = 6.dp))
-            StatusCard("Rust native core", CrashReporter.rustCoreStatus)
-            StatusCard("SQLCipher database", CrashReporter.sqlCipherStatus)
-            StatusCard("Android Keystore", CrashReporter.keystoreStatus)
+            if (query.isEmpty() || listOf("runtime", "health", "rust", "native", "database", "sqlcipher", "keystore", "encryption").any { query.contains(it, true) || it.contains(query, true) }) {
+                GlassSectionHeader("Runtime health", icon = TablerIcons.ShieldCheck, modifier = Modifier.padding(top = 6.dp))
+                if (query.isEmpty() || "rust native core".contains(query, true)) StatusCard("Rust native core", CrashReporter.rustCoreStatus)
+                if (query.isEmpty() || "sqlcipher database encryption".contains(query, true)) StatusCard("SQLCipher database", CrashReporter.sqlCipherStatus)
+                if (query.isEmpty() || "android keystore encryption".contains(query, true)) StatusCard("Android Keystore", CrashReporter.keystoreStatus)
+            }
 
+            if (query.isEmpty() || query.contains("warning", true) || query.contains("startup", true) || query.contains("log", true)) {
             GlassSectionHeader(
                 title = "Startup warnings (${warnings.size})",
                 accent = if (warnings.isNotEmpty()) palette.danger else palette.lampAmber,
@@ -177,6 +203,8 @@ fun DiagnosticsScreen(
                 }
             }
 
+            }
+            if (query.isEmpty() || query.contains("crash", true) || query.contains("report", true)) {
             GlassSectionHeader(
                 title = "Last crash report",
                 accent = if (lastCrash != null) palette.danger else palette.lampAmber,
@@ -198,6 +226,12 @@ fun DiagnosticsScreen(
                 }
             }
 
+            }
+            if (query.isNotEmpty() &&
+                !listOf("runtime", "health", "rust", "native", "database", "sqlcipher", "keystore", "encryption", "warning", "startup", "log", "crash", "report").any { query.contains(it, true) || it.contains(query, true) }) {
+                Text("No diagnostic section matches “$query”.", color = palette.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

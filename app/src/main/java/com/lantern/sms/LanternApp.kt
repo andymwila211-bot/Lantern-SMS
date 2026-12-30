@@ -22,6 +22,7 @@ import com.lantern.sms.work.NotificationHelper
 import com.lantern.sms.work.AutoReplyScheduler
 import com.lantern.sms.work.SmsDispatchScheduler
 import com.lantern.sms.work.SmsOutboxWatchdogScheduler
+import com.lantern.sms.work.SmsProviderReconciliationScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -120,6 +121,8 @@ class LanternApp : Application() {
             }
             runCatching { SmsOutboxWatchdogScheduler.ensureScheduled(this) }
                 .onFailure { err -> CrashReporter.recordWarning("SMS outbox", "Could not schedule outbox watchdog", err) }
+            runCatching { SmsProviderReconciliationScheduler.ensureScheduled(this) }
+                .onFailure { err -> CrashReporter.recordWarning("SMS provider", "Could not schedule provider reconciliation", err) }
 
             appScope.launch {
                 runCatching {

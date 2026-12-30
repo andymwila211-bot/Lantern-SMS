@@ -39,7 +39,10 @@ class AssistantToolExecutor(
         originIsOwnerCommand: Boolean,
         allowListOnly: Boolean
     ): ToolExecutionOutcome {
-        val validationRaw = LanternNative.validateToolCall(toolName, argsJson, originIsOwnerCommand)
+        val parsedArgs = runCatching { JSONObject(argsJson) }.getOrNull()
+            ?: return ToolExecutionOutcome.Blocked("Tool arguments were not valid JSON.")
+        if (argsJson.length > 16_384) return ToolExecutionOutcome.Blocked("Tool arguments exceeded the size limit.")
+        val validationRaw = LanternNative.validateToolCall(toolName, parsedArgs.toString(), originIsOwnerCommand)
         val validation = runCatching { JSONObject(validationRaw) }.getOrNull()
             ?: return ToolExecutionOutcome.Blocked("Tool validation returned an unreadable response.")
         if (!validation.optBoolean("allowed", false)) {
@@ -49,7 +52,54 @@ class AssistantToolExecutor(
         }
 
         val normalizedTool = validation.optString("tool")
-        val args = runCatching { JSONObject(argsJson) }.getOrDefault(JSONObject())
+        val args = parsedArgs
+        val required = when (normalizedTool) {
+            "search_messages" -> listOf("query")
+            "read_conversation" -> listOf("contact")
+            "draft_reply" -> listOf("text")
+            "send_sms" -> listOf("to", "body")
+            "add_to_allow_list" -> listOf("number")
+            "remove_from_allow_list" -> listOf("number_or_name")
+            "pause_auto_reply" -> listOf("contact", "paused")
+            "set_reminder" -> listOf("title", "minutes_from_now")
+            else -> return ToolExecutionOutcome.Blocked("Unrecognized tool.")
+        }
+        if (required.any { !args.has(it) || args.isNull(it) }) {
+            return ToolExecutionOutcome.Blocked("Tool arguments are missing required fields: ${required.filter { !args.has(it) || args.isNull(it) }.joinToString()}.")
+        }
+        if (args.toString().length > 16_384) return ToolExecutionOutcome.Blocked("Tool arguments exceeded the size limit.")
+        val stringFields = when (normalizedTool) {
+            "search_messages" -> listOf("query")
+            "read_conversation" -> listOf("contact")
+            "draft_reply" -> listOf("contact", "text", "tone")
+            "send_sms" -> listOf("to", "body")
+            "add_to_allow_list" -> listOf("name", "number")
+            "remove_from_allow_list" -> listOf("number_or_name")
+            "pause_auto_reply" -> listOf("contact")
+            "set_reminder" -> listOf("title")
+            else -> emptyList()
+        }
+        for (field in stringFields) {
+            if (args.has(field) && args.opt(field) !is String) {
+                return ToolExecutionOutcome.Blocked("Tool argument '$field' must be text.")
+            }
+            if (args.has(field) && args.optString(field).length > 2048) {
+                return ToolExecutionOutcome.Blocked("Tool argument '$field' is too long.")
+            }
+        }
+        if (normalizedTool == "pause_auto_reply" && args.opt("paused") !is Boolean) {
+            return ToolExecutionOutcome.Blocked("Tool argument 'paused' must be true or false.")
+        }
+        if (normalizedTool == "set_reminder") {
+            val minutes = args.opt("minutes_from_now")
+            if (minutes !is Int && minutes !is Long) return ToolExecutionOutcome.Blocked("Reminder minutes must be an integer.")
+            if (minutes.toLong() !in 1L..43_200L) return ToolExecutionOutcome.Blocked("Reminder minutes must be between 1 and 43200.")
+        }
+        if (normalizedTool == "read_conversation" && args.has("limit")) {
+            val limit = args.opt("limit")
+            if (limit !is Int && limit !is Long) return ToolExecutionOutcome.Blocked("Conversation limit must be an integer.")
+            if (limit.toLong() !in 1L..25L) return ToolExecutionOutcome.Blocked("Conversation limit must be between 1 and 25.")
+        }
 
         return when (normalizedTool) {
             "search_messages" -> {
@@ -83,7 +133,9 @@ class AssistantToolExecutor(
             "read_conversation" -> {
                 val contact = args.optString("contact").trim()
                 val limit = args.optInt("limit", 10).coerceIn(1, 25)
-                val conv = repository.findConversationByContactQuery(contact)
+                val matches = repository.findConversationMatchesByContactQuery(contact)
+                if (matches.size > 1) return ToolExecutionOutcome.Blocked("Multiple conversations match '$contact'. Use the exact phone number.")
+                val conv = matches.singleOrNull()
                     ?: return ToolExecutionOutcome.Immediate("No conversation found matching \"$contact\".")
                 if (allowListOnly && !AutoReplyRules.isAllowListed(conv.address, db.allowListDao().getAll())) {
                     return ToolExecutionOutcome.Blocked("Assistant is restricted to allow-listed contacts in settings.")
@@ -117,14 +169,19 @@ class AssistantToolExecutor(
                 if (toQuery.isEmpty() || body.isEmpty()) {
                     return ToolExecutionOutcome.Immediate("Missing recipient or message text.")
                 }
-                val conv = repository.findConversationByContactQuery(toQuery)
+                val matches = repository.findConversationMatchesByContactQuery(toQuery)
+                if (matches.size > 1) return ToolExecutionOutcome.Blocked("Multiple recipients match '$toQuery'. Use the exact phone number before sending.")
+                val conv = matches.singleOrNull()
                 val targetAddress = conv?.address ?: toQuery
+                if (allowListOnly && !AutoReplyRules.isAllowListed(targetAddress, db.allowListDao().getAll())) {
+                    return ToolExecutionOutcome.Blocked("Assistant sending is restricted to allow-listed contacts in settings.")
+                }
                 val targetLabel = conv?.let { "${it.displayName} (${it.address})" } ?: toQuery
 
                 if (conv?.assistantCanSendWithoutAsking == true) {
                     val res = repository.sendSms(targetAddress, body, source = MessageSource.ASSISTANT_REQUEST)
                     return if (res.isSuccess) {
-                        ToolExecutionOutcome.Immediate("Sent via assistant to $targetLabel: \"$body\"")
+                        ToolExecutionOutcome.Immediate("Queued for SMS dispatch to $targetLabel: \"$body\". Delivery is not yet confirmed.")
                     } else {
                         ToolExecutionOutcome.Immediate("Failed to send SMS: ${res.exceptionOrNull()?.message}")
                     }
@@ -176,7 +233,9 @@ class AssistantToolExecutor(
             "pause_auto_reply" -> {
                 val contact = args.optString("contact").trim()
                 val paused = args.optBoolean("paused", true)
-                val conv = repository.findConversationByContactQuery(contact)
+                val matches = repository.findConversationMatchesByContactQuery(contact)
+                if (matches.size > 1) return ToolExecutionOutcome.Blocked("Multiple conversations match '$contact'. Use the exact phone number.")
+                val conv = matches.singleOrNull()
                     ?: return ToolExecutionOutcome.Immediate("No conversation found matching \"$contact\".")
                 db.conversationDao().setPaused(conv.threadId, paused)
                 if (paused) {
@@ -206,7 +265,7 @@ class AssistantToolExecutor(
                 val to = args.optString("to").trim()
                 val body = args.optString("body").trim()
                 val res = repository.sendSms(to, body, source = MessageSource.ASSISTANT_REQUEST)
-                if (res.isSuccess) "Sent at your request to ${pending.targetDisplay}."
+                if (res.isSuccess) "Queued for SMS dispatch to ${pending.targetDisplay}. Carrier acceptance and delivery are not yet confirmed."
                 else "Send failed: ${res.exceptionOrNull()?.message}"
             }
             "add_to_allow_list" -> {

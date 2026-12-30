@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.Telephony
 import androidx.room.withTransaction
+import androidx.core.content.FileProvider
+import java.io.File
 import com.lantern.sms.audio.LanternFeedback
 import com.lantern.sms.data.local.AllowListEntity
 import com.lantern.sms.data.local.AppPreferences
@@ -21,6 +23,7 @@ import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.work.AutoReplyScheduler
 import com.lantern.sms.work.NotificationHelper
 import com.lantern.sms.work.SmsDispatchScheduler
+import com.lantern.sms.work.MmsDispatchScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,6 +36,13 @@ class MessagingRepository(
     private val contacts: ContactResolver,
     private val feedback: LanternFeedback
 ) {
+
+    private fun incomingSmsDedupeKey(normalizedAddress: String, body: String, timestampMs: Long): String {
+        val bytes = "$normalizedAddress\u0000$body\u0000$timestampMs".toByteArray(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return "sms:" + digest.joinToString("") { "%02x".format(it) }
+    }
+
     suspend fun handleIncomingSms(
         address: String,
         body: String,
@@ -59,9 +69,10 @@ class MessagingRepository(
                     isRead = false,
                     status = MessageStatus.RECEIVED,
                     source = MessageSource.MANUAL,
-                    isMms = false
+                    isMms = false,
+                    dedupeKey = incomingSmsDedupeKey(normalized, body, timestampMs)
                 )
-            ) ?: return@withTransaction null
+            ).takeIf { it > 0L } ?: return@withTransaction null
 
             val unansweredSince = if (existing?.lastMessageIsIncoming == true && existing.unansweredSinceMs != null) {
                 existing.unansweredSinceMs
@@ -178,7 +189,7 @@ class MessagingRepository(
                     isMms = true,
                     attachmentUri = attachmentPath,
                     attachmentMimeType = mimeType,
-                    dedupeKey = dedupeKey
+                    dedupeKey = dedupeKey ?: "mms:${PhoneNormalizer.normalize(cleanAddress)}:$timestampMs:${snippetText.hashCode()}"
                 )
             )
             if (id != -1L) db.conversationDao().upsert(conv)
@@ -274,11 +285,26 @@ class MessagingRepository(
         attachmentUri: Uri
     ): Result<Long> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val normalized = PhoneNormalizer.normalize(address)
+        val cleanAddress = address.trim()
+        if (cleanAddress.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Recipient cannot be empty."))
+        val normalized = PhoneNormalizer.normalize(cleanAddress)
         val existing = db.conversationDao().getByNormalizedAddress(normalized)
-        val threadId = existing?.threadId ?: smsBridge.getOrCreateThreadId(address)
-        val displayName = existing?.displayName ?: contacts.resolveName(address)
+        val threadId = existing?.threadId ?: smsBridge.getOrCreateThreadId(cleanAddress)
+        val displayName = existing?.displayName ?: contacts.resolveName(cleanAddress)
         val snippetText = text?.trim()?.takeIf { it.isNotEmpty() } ?: "[Photo attachment]"
+
+        // ACTION_GET_CONTENT grants are temporary. Copy into app-private storage before
+        // returning from the picker so a later retry/recovery never depends on that grant.
+        val durableAttachment = runCatching {
+            val directory = File(context.filesDir, "mms_media").apply { mkdirs() }
+            val mime = context.contentResolver.getType(attachmentUri) ?: "application/octet-stream"
+            val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+            val target = File(directory, "out_${now}_${java.util.UUID.randomUUID()}.$extension")
+            context.contentResolver.openInputStream(attachmentUri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Cannot read selected attachment.")
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        }.getOrElse { return@withContext Result.failure(it) }
 
         AutoReplyScheduler.cancel(context, threadId)
 
@@ -286,7 +312,7 @@ class MessagingRepository(
             MessageEntity(
                 providerMessageId = null,
                 threadId = threadId,
-                address = address,
+                address = cleanAddress,
                 body = snippetText,
                 timestampMs = now,
                 isIncoming = false,
@@ -294,15 +320,19 @@ class MessagingRepository(
                 status = MessageStatus.SENDING,
                 source = MessageSource.MANUAL,
                 isMms = true,
-                attachmentUri = attachmentUri.toString(),
-                attachmentMimeType = context.contentResolver.getType(attachmentUri) ?: "image/jpeg"
+                attachmentUri = durableAttachment.toString(),
+                attachmentMimeType = context.contentResolver.getType(durableAttachment) ?: "application/octet-stream",
+                smsSubscriptionId = smsBridge.defaultSmsSubscriptionId(),
+                dispatchState = 0,
+                dispatchAttemptAtMs = null
             )
         )
 
-        val sendRes = mmsManager.sendMms(listOf(address), text, attachmentUri, localId)
-        if (sendRes.isFailure) {
-            db.messageDao().updateStatus(localId, MessageStatus.FAILED, sendRes.exceptionOrNull()?.message)
-            return@withContext Result.failure(sendRes.exceptionOrNull() ?: IllegalStateException("MMS send failed"))
+        try {
+            MmsDispatchScheduler.enqueue(context, localId)
+        } catch (error: Exception) {
+            db.messageDao().updateStatus(localId, MessageStatus.FAILED, error.message ?: "Could not schedule MMS dispatch")
+            return@withContext Result.failure(error)
         }
 
         db.conversationDao().upsert(
@@ -360,12 +390,17 @@ class MessagingRepository(
     }
 
     suspend fun findConversationByContactQuery(query: String): ConversationEntity? =
+        findConversationMatchesByContactQuery(query).singleOrNull()
+
+    suspend fun findConversationMatchesByContactQuery(query: String): List<ConversationEntity> =
         withContext(Dispatchers.IO) {
             val q = query.trim()
-            if (q.isEmpty()) return@withContext null
+            if (q.isEmpty()) return@withContext emptyList()
             val all = db.conversationDao().getAll()
-            all.firstOrNull { it.displayName.equals(q, ignoreCase = true) }
-                ?: all.firstOrNull { PhoneNormalizer.matches(it.address, q) }
-                ?: all.firstOrNull { it.displayName.contains(q, ignoreCase = true) }
+            val exactNames = all.filter { it.displayName.equals(q, ignoreCase = true) }
+            if (exactNames.isNotEmpty()) return@withContext exactNames
+            val exactNumbers = all.filter { PhoneNormalizer.matches(it.address, q) }
+            if (exactNumbers.isNotEmpty()) return@withContext exactNumbers
+            all.filter { it.displayName.contains(q, ignoreCase = true) }
         }
 }

@@ -13,12 +13,17 @@ import java.io.FileOutputStream
 
 class MmsManager(private val context: Context) {
 
-    private fun smsManager(): SmsManager {
+    private fun smsManager(subscriptionId: Int?): SmsManager {
+        require(subscriptionId != null && subscriptionId != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            "No default SMS SIM is selected. Choose a default SMS subscription before sending MMS."
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+            requireNotNull(context.getSystemService(SmsManager::class.java)) {
+                "Android SMS service is unavailable on this device."
+            }.createForSubscriptionId(subscriptionId)
         } else {
             @Suppress("DEPRECATION")
-            SmsManager.getDefault()
+            SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
         }
     }
 
@@ -34,7 +39,9 @@ class MmsManager(private val context: Context) {
         recipients: List<String>,
         text: String?,
         attachmentUri: Uri?,
-        localMessageId: Long
+        localMessageId: Long,
+        subscriptionId: Int?,
+        attemptNumber: Int
     ): Result<String?> = runCatching {
         var attachmentBytes: ByteArray? = null
         var attachmentMime: String? = null
@@ -87,16 +94,17 @@ class MmsManager(private val context: Context) {
 
         val sentIntent = PendingIntent.getBroadcast(
             context,
-            requestCodeFor("mms_sent_$localMessageId"),
+            requestCodeFor("mms_sent_${localMessageId}_$attemptNumber"),
             Intent(context, MmsActionReceiver::class.java).apply {
                 action = MmsActionReceiver.ACTION_MMS_SENT
                 putExtra(MmsActionReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
+                putExtra(MmsActionReceiver.EXTRA_ATTEMPT_NUMBER, attemptNumber)
                 putExtra(MmsActionReceiver.EXTRA_PDU_PATH, pduFile.absolutePath)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        smsManager().sendMultimediaMessage(
+        smsManager(subscriptionId).sendMultimediaMessage(
             context,
             contentUri,
             null,
@@ -109,7 +117,7 @@ class MmsManager(private val context: Context) {
     /**
      * Initiates real carrier MMS download through `SmsManager.downloadMultimediaMessage`.
      */
-    fun downloadMms(notification: MmsPduCodec.ParsedNotification) {
+    fun downloadMms(notification: MmsPduCodec.ParsedNotification, subscriptionId: Int?) {
         val targetFile = File(pduCacheDir(), "dl_${System.currentTimeMillis()}.pdu")
         val contentUri = FileProvider.getUriForFile(
             context,
@@ -135,7 +143,7 @@ class MmsManager(private val context: Context) {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        smsManager().downloadMultimediaMessage(
+        smsManager(subscriptionId).downloadMultimediaMessage(
             context,
             notification.contentLocation,
             contentUri,

@@ -24,9 +24,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +61,8 @@ fun AnalyticsScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
+    var searchQuery by remember { mutableStateOf("") }
+    val query = searchQuery.trim()
 
     LaunchedEffect(Unit) { onRefresh() }
 
@@ -86,12 +94,30 @@ fun AnalyticsScreen(
             }
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            singleLine = true,
+            label = { Text("Search insights", color = palette.textSecondary) },
+            placeholder = { Text("Try messages, reply time, rhythm or recommendations") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedBorderColor = palette.lampAmber,
+                unfocusedBorderColor = palette.hairline,
+                focusedLabelColor = palette.lampAmber,
+                unfocusedLabelColor = palette.textSecondary,
+                cursorColor = palette.lampAmber
+            )
+        )
+
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+            if (query.isEmpty() || listOf("message", "unread", "ai reply", "count").any { it.contains(query, true) || query.contains(it, true) }) item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -102,7 +128,7 @@ fun AnalyticsScreen(
                 }
             }
 
-            item {
+            if (query.isEmpty() || listOf("median reply", "peak hour", "sentiment", "response").any { it.contains(query, true) || query.contains(it, true) }) item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -126,7 +152,7 @@ fun AnalyticsScreen(
             }
 
             // Hourly activity histogram
-            item {
+            if (query.isEmpty() || listOf("rhythm", "hour", "activity", "message").any { it.contains(query, true) || query.contains(it, true) }) item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -162,7 +188,8 @@ fun AnalyticsScreen(
                 }
             }
 
-            if (snapshot.actionableRecommendations.isNotEmpty()) {
+            if (snapshot.actionableRecommendations.isNotEmpty() &&
+                (query.isEmpty() || listOf("recommendation", "delay", "suggestion").any { it.contains(query, true) || query.contains(it, true) })) {
                 item {
                     Column(
                         modifier = Modifier
@@ -190,7 +217,8 @@ fun AnalyticsScreen(
                 }
             }
 
-            if (snapshot.topKeywords.isNotEmpty()) {
+            if (snapshot.topKeywords.isNotEmpty() &&
+                (query.isEmpty() || listOf("topic", "keyword", "frequent").any { it.contains(query, true) || query.contains(it, true) })) {
                 item {
                     Column(
                         modifier = Modifier

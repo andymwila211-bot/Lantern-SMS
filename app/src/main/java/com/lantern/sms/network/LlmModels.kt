@@ -6,7 +6,9 @@ import org.json.JSONObject
 data class ChatTurn(
     val role: String, // "system", "user", "assistant", "tool"
     val content: String,
-    val toolCallId: String? = null
+    val toolCallId: String? = null,
+    val name: String? = null,
+    val toolCalls: List<AssistantToolCall> = emptyList()
 )
 
 data class AssistantToolCall(
@@ -162,6 +164,7 @@ object LlmValidation {
                     put("type", "object")
                     put("properties", properties)
                     put("required", JSONArray(required))
+                    put("additionalProperties", false)
                 })
             })
         }
@@ -171,6 +174,14 @@ object LlmValidation {
         return JSONObject().apply {
             put("type", type)
             put("description", description)
+            if (type == "string") {
+                put("minLength", 1)
+                put("maxLength", 2048)
+            }
+            if (type == "integer") {
+                put("minimum", 1)
+                put("maximum", 43_200)
+            }
         }
     }
 }

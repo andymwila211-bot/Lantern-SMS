@@ -21,8 +21,12 @@ class WapPushDeliverReceiver : BroadcastReceiver() {
         }.getOrNull() ?: return
 
         val app = context.applicationContext as LanternApp
+        val subscriptionId = intent.getIntExtra(
+            android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,
+            app.smsBridge.defaultSmsSubscriptionId() ?: android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        ).takeUnless { it == android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID }
         runCatching {
-            app.mmsManager.downloadMms(notification)
+            app.mmsManager.downloadMms(notification, subscriptionId)
         }.onFailure { err ->
             android.util.Log.e("WapPushDeliver", "Failed to start MMS download", err)
         }

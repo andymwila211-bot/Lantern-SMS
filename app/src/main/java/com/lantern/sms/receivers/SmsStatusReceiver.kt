@@ -79,18 +79,27 @@ class SmsStatusReceiver : BroadcastReceiver() {
                             )
                             val updatedParts = partsDao.getForMessage(localMsgId)
                             when {
-                                updatedParts.any { it.sentState == 2 } -> {
+                                // A failure callback can arrive before successful callbacks for
+                                // other parts. Wait for every expected callback before deciding
+                                // whether the whole message failed or was partially accepted.
+                                updatedParts.size == partCount && updatedParts.all { it.sentState != 0 } && updatedParts.any { it.sentState == 2 } -> {
                                     val reason = updatedParts.firstNotNullOfOrNull { it.errorDetail }
                                         ?: "One or more SMS parts failed"
                                     val acceptedParts = updatedParts.count { it.sentState == 1 }
-                                    val detailedReason = if (acceptedParts > 0) {
-                                        "$reason; $acceptedParts part(s) may already have been sent. Retrying may duplicate partial text."
-                                    } else reason
-                                    val failed = if (error?.contains("rate limit", ignoreCase = true) == true) {
-                                        dao.markRateLimitedFailure(localMsgId, detailedReason, System.currentTimeMillis() + 60_000L)
-                                    } else dao.markFailedUnlessDelivered(localMsgId, detailedReason)
-                                    if (failed > 0) {
+                                    if (acceptedParts > 0) {
+                                        dao.markPartiallySentUncertain(
+                                            localMsgId,
+                                            "$reason; $acceptedParts of $partCount parts were accepted. Retrying may duplicate partial text."
+                                        )
                                         app.smsBridge.updateOutgoingSmsType(
+                                            existing.providerMessageId,
+                                            android.provider.Telephony.Sms.MESSAGE_TYPE_SENT
+                                        )
+                                    } else {
+                                        val failed = if (updatedParts.any { it.errorDetail?.contains("rate limit", true) == true }) {
+                                            dao.markRateLimitedFailure(localMsgId, reason, System.currentTimeMillis() + 60_000L)
+                                        } else dao.markFailedUnlessDelivered(localMsgId, reason)
+                                        if (failed > 0) app.smsBridge.updateOutgoingSmsType(
                                             existing.providerMessageId,
                                             android.provider.Telephony.Sms.MESSAGE_TYPE_FAILED
                                         )
@@ -150,7 +159,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
                             )
                             val updatedParts = partsDao.getForMessage(localMsgId)
                             when {
-                                updatedParts.any { it.deliveredState == 2 } -> {
+                                updatedParts.size == partCount && updatedParts.all { it.deliveredState != 0 } && updatedParts.any { it.deliveredState == 2 } -> {
                                     val reason = updatedParts.firstNotNullOfOrNull { it.errorDetail }
                                         ?: "One or more SMS parts were not delivered"
                                     if (dao.markDeliveryFailedUnlessDelivered(

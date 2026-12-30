@@ -99,16 +99,6 @@ fun FrostedGlassBubble(
 
     var centerInRoot by remember { mutableStateOf(Offset.Zero) }
     var bubbleSizePx by remember { mutableStateOf(IntSize.Zero) }
-    var appeared by remember { mutableStateOf(reducedMotion) }
-    LaunchedEffect(Unit) { appeared = true }
-    val scaleAlpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = if (reducedMotion) Spring.DampingRatioNoBouncy else 0.75f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "bubbleAppear"
-    )
 
     val (baseColor, edgeColor, defaultTextColor) = when {
         isAi -> Triple(palette.aiGlassBase, palette.aiGlassEdge, palette.textOnAi)
@@ -152,7 +142,7 @@ fun FrostedGlassBubble(
         message.status == MessageStatus.DELIVERED -> "✓✓ Delivered"
         message.status == MessageStatus.SENT -> "✓ Sent"
         message.status == MessageStatus.SENDING && message.dispatchState == 4 -> "⚠ Status unknown · check before retry"
-        message.status == MessageStatus.SENDING && !message.isMms && message.dispatchState == 0 -> "◷ Queued · Undo available"
+        message.status == MessageStatus.SENDING && message.dispatchState == 0 -> "◷ Queued · Undo available"
         message.status == MessageStatus.SENDING -> "◷ Sending…"
         message.status == MessageStatus.CANCELLED -> "Cancelled before dispatch"
         message.status == MessageStatus.DELIVERY_FAILED -> "Sent · delivery not confirmed"
@@ -209,6 +199,18 @@ fun FrostedGlassBubble(
         }
     }
 
+    // Keep the bubble hidden until its selected procedural material is ready.
+    // This avoids briefly showing the previous/fallback material during style swaps.
+    val materialReady = !useProcedural || proceduralBitmap?.let { !it.isRecycled } == true
+    val scaleAlpha by animateFloatAsState(
+        targetValue = if (materialReady || reducedMotion) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = if (reducedMotion) Spring.DampingRatioNoBouncy else 0.75f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "bubbleMaterialReady"
+    )
+
     val surfaceTextReady = bakeTextIntoSurface && proceduralBitmap?.let { !it.isRecycled } == true
     val overlayTextAlpha = if (surfaceTextReady) 0f else 1f
 
@@ -250,7 +252,7 @@ fun FrostedGlassBubble(
         horizontalAlignment = if (isSent) Alignment.End else Alignment.Start
     ) {
         val canRetry = isSent && message.status == MessageStatus.FAILED && onRetryFailed != null
-        val canUndo = isSent && !message.isMms && message.status == MessageStatus.SENDING && message.dispatchState == 0 && onUndoPending != null
+        val canUndo = isSent && message.status == MessageStatus.SENDING && message.dispatchState == 0 && onUndoPending != null
         Box(
             modifier = Modifier
                 .widthIn(min = 78.dp, max = 308.dp)

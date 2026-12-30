@@ -20,8 +20,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +46,14 @@ fun ActivityLogScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredLogs = remember(logs, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) logs else logs.filter {
+            listOf(it.contactName, it.address, it.status, it.reason, it.incomingSnippet, it.replyText)
+                .any { value -> value.contains(q, ignoreCase = true) }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -67,6 +80,24 @@ fun ActivityLogScreen(
             }
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            singleLine = true,
+            label = { Text("Search activity", color = palette.textSecondary) },
+            placeholder = { Text("Contact, number, sent, failed or message text") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedBorderColor = palette.lampAmber,
+                unfocusedBorderColor = palette.hairline,
+                focusedLabelColor = palette.lampAmber,
+                unfocusedLabelColor = palette.textSecondary,
+                cursorColor = palette.lampAmber
+            )
+        )
+
         if (logs.isEmpty()) {
             Column(
                 modifier = Modifier
@@ -90,7 +121,18 @@ fun ActivityLogScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(logs, key = { it.id }) { log ->
+                if (filteredLogs.isEmpty()) {
+                    item {
+                        Text(
+                            if (searchQuery.isBlank()) "No activity has been recorded yet."
+                            else "No activity matches “$searchQuery”.",
+                            color = palette.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().padding(24.dp)
+                        )
+                    }
+                }
+                items(filteredLogs, key = { it.id }) { log ->
                     val statusColor = when (log.status) {
                         "SENT" -> palette.success
                         "FAILED" -> palette.danger

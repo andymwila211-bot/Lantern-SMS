@@ -24,7 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -117,13 +117,13 @@ fun ConversationListScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Lantern",
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = palette.textPrimary
                     )
                     Spacer(Modifier.height(2.dp))
@@ -201,21 +201,24 @@ fun ConversationListScreen(
                 }
             }
 
-            topBanner()
+            // Keep system/permission notices between identity and discovery controls.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { topBanner() }
 
-            // Frosted glass search bar
+            // Search is the primary discovery control and stays directly above the list.
+
             if (conversations.isNotEmpty()) {
                 GlassSurface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(18.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(16.dp),
                     hazeState = hazeState
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 13.dp)
+                            .height(24.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -260,6 +263,12 @@ fun ConversationListScreen(
             }
 
             if (showCompactToolbar && settings.lampRowMode == LampRowMode.ORBS && filtered.isNotEmpty()) {
+                GlassSectionHeader(
+                    title = "Quick lamp access",
+                    accent = palette.lampAmber,
+                    icon = TablerIcons.Stars,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
+                )
                 HorizontalLampStrip(
                     conversations = filtered,
                     allowListedSet = allowListedIds,
@@ -316,14 +325,12 @@ fun ConversationListScreen(
                     }
 
                     if (others.isNotEmpty()) {
-                        if (shelf.isNotEmpty()) {
-                            item {
-                                GlassSectionHeader(
-                                    title = "All conversations",
-                                    accent = palette.textSecondary,
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                                )
-                            }
+                        item {
+                            GlassSectionHeader(
+                                title = if (shelf.isNotEmpty()) "All conversations" else "Conversations",
+                                accent = palette.textSecondary,
+                                modifier = Modifier.padding(top = if (shelf.isNotEmpty()) 8.dp else 2.dp, bottom = 2.dp)
+                            )
                         }
                         items(others, key = { "list_other_${it.threadId}" }) { conv ->
                             ConversationRowCard(
@@ -339,19 +346,19 @@ fun ConversationListScreen(
             }
         }
 
-        FloatingActionButton(
+        ExtendedFloatingActionButton(
             onClick = { showNewSheet = true },
             shape = RoundedCornerShape(18.dp),
             containerColor = palette.lampAmber,
             contentColor = Color(0xFF1B1105),
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .border(1.dp, palette.lampCore.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-        ) {
-            Icon(TablerIcons.Plus, contentDescription = "New SMS message", modifier = Modifier.size(22.dp))
-        }
+                .padding(end = 20.dp, bottom = 20.dp)
+                .border(1.dp, palette.lampCore.copy(alpha = 0.50f), RoundedCornerShape(18.dp)),
+            icon = { Icon(TablerIcons.Plus, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            text = { Text("New message", style = MaterialTheme.typography.labelLarge) }
+        )
     }
 
     if (showNewSheet) {
@@ -484,7 +491,7 @@ private fun ConversationRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 13.dp),
+                .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Dual-rim glowing glass avatar orb

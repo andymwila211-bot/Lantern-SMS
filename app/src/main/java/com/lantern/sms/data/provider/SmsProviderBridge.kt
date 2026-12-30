@@ -82,6 +82,23 @@ class SmsProviderBridge(private val context: Context) {
         }.getOrNull()
     }
 
+    private fun findOutgoingSmsProviderId(address: String, body: String, timestampMs: Long): Long? {
+        return runCatching {
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID),
+                "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.BODY} = ? AND ${Telephony.Sms.DATE} = ? AND ${Telephony.Sms.TYPE} IN (?, ?, ?)",
+                arrayOf(
+                    address, body, timestampMs.toString(),
+                    Telephony.Sms.MESSAGE_TYPE_OUTBOX.toString(),
+                    Telephony.Sms.MESSAGE_TYPE_SENT.toString(),
+                    Telephony.Sms.MESSAGE_TYPE_FAILED.toString()
+                ),
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
+        }.getOrNull()
+    }
+
     fun insertOutgoingSms(
         address: String,
         body: String,
@@ -89,6 +106,7 @@ class SmsProviderBridge(private val context: Context) {
         type: Int = Telephony.Sms.MESSAGE_TYPE_OUTBOX
     ): Long? {
         return runCatching {
+            findOutgoingSmsProviderId(address, body, timestampMs)?.let { return@runCatching it }
             val values = ContentValues().apply {
                 put(Telephony.Sms.ADDRESS, address)
                 put(Telephony.Sms.BODY, body)

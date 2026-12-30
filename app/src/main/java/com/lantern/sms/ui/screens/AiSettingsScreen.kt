@@ -30,15 +30,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,8 @@ fun AiSettingsScreen(
 ) {
     val palette = LocalLanternPalette.current
     val context = LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+    val query = searchQuery.trim()
 
     var selectedId by remember(profiles) {
         mutableStateOf(
@@ -158,12 +161,18 @@ fun AiSettingsScreen(
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = palette.textPrimary)
             }
-            Text(
-                text = "AI settings",
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.textPrimary,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AI assistant",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "Providers, behaviour and data controls",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+            }
             IconButton(
                 onClick = {
                     val newId = "profile_${UUID.randomUUID().toString().take(8)}"
@@ -183,6 +192,24 @@ fun AiSettingsScreen(
             }
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            singleLine = true,
+            label = { Text("Search AI settings", color = palette.textSecondary) },
+            placeholder = { Text("Try “API key”, “model”, “timeout” or “prompt”") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedBorderColor = palette.lampAmber,
+                unfocusedBorderColor = palette.hairline,
+                focusedLabelColor = palette.lampAmber,
+                unfocusedLabelColor = palette.textSecondary,
+                cursorColor = palette.lampAmber
+            )
+        )
+
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -191,6 +218,7 @@ fun AiSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Provider profile switcher
+            if (query.isEmpty() || query.split(Regex("\\s+")).all { token -> listOf("provider", "profile", "api", "key", "model", "temperature", "token", "timeout", "context", "header", "connection", "tool", "name", "max", "base", "url", "calling", "msgs", "extra", "tag", "json").any { it.contains(token, true) } } || query.contains("provider", true)) {
             Text("Saved provider profiles", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
             profiles.forEach { p ->
                 val isSelected = p.id == selectedId
@@ -409,8 +437,15 @@ fun AiSettingsScreen(
                 }
             }
 
+            }
+            if (query.isEmpty() || query.split(Regex("\\s+")).all { token -> listOf("auto-reply", "disclosure", "owner", "prompt", "instructions", "style", "name", "system").any { it.contains(token, true) } } || query.contains("reply", true)) {
             Spacer(Modifier.height(8.dp))
-            Text("Auto-reply prompt & mandatory disclosure", style = MaterialTheme.typography.titleMedium, color = palette.lampAmber)
+            Text("Auto-reply behaviour & disclosure", style = MaterialTheme.typography.titleMedium, color = palette.lampAmber)
+            Text(
+                "Auto-replies use a restricted single-response workflow. This text sets tone and context; it cannot grant tools or override safety checks.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary
+            )
 
             OutlinedTextField(
                 value = settings.ownerName,
@@ -439,8 +474,8 @@ fun AiSettingsScreen(
 
             OutlinedTextField(
                 value = settings.systemPrompt,
-                onValueChange = { p -> onUpdateSettings { it.copy(systemPrompt = p) } },
-                label = { Text("Auto-reply system prompt") },
+                onValueChange = { p -> onUpdateSettings { it.copy(systemPrompt = p.take(6000)) } },
+                label = { Text("Auto-reply style and instructions") },
                 minLines = 4,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -452,6 +487,8 @@ fun AiSettingsScreen(
                 Text("Reset system prompt to default", color = palette.textSecondary)
             }
 
+            }
+            if (query.isEmpty() || query.split(Regex("\\s+")).all { token -> listOf("export", "import", "json", "backup", "settings file", "settings", "name", "max", "system", "base", "url", "calling", "msgs", "extra", "tag", "json").any { it.contains(token, true) } }) {
             Spacer(Modifier.height(6.dp))
             Text("Export / Import settings (JSON, keys excluded)", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -464,6 +501,15 @@ fun AiSettingsScreen(
             }
             transferStatus?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.success)
+            }
+            }
+            if (query.isNotEmpty() &&
+                !query.split(Regex("\\s+")).all { token ->
+                    listOf("provider", "profile", "api", "key", "model", "temperature", "token", "timeout", "context", "header", "connection", "tool", "auto-reply", "disclosure", "owner", "prompt", "instructions", "style", "reply", "export", "import", "json", "backup", "settings file", "settings", "name", "max", "system", "base", "url", "calling", "msgs", "extra", "tag", "json").any { it.contains(token, true) }
+                }) {
+                Text("No AI settings match “$query”. Try provider, model, timeout, prompt or export.",
+                    color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp))
             }
             Spacer(Modifier.height(24.dp))
         }
