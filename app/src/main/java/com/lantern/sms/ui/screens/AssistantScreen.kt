@@ -1,5 +1,12 @@
 package com.lantern.sms.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -101,6 +108,7 @@ fun AssistantScreen(
     val context = LocalContext.current
 
     var draft by remember { mutableStateOf("") }
+    var showModels by remember { mutableStateOf(false) }
     var sttStatusMessage by remember { mutableStateOf<String?>(null) }
     var lampOffset by remember { mutableStateOf(Offset(0f, 120f)) }
     var sceneWidth by remember { mutableStateOf(600f) }
@@ -243,6 +251,7 @@ fun AssistantScreen(
                     onClick = onClearHistory,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .statusBarsPadding()
                         .padding(top = 18.dp, end = 8.dp)
                         .size(48.dp)
                 ) {
@@ -254,46 +263,58 @@ fun AssistantScreen(
                 }
             }
 
-            // Gemini model tier & High Thinking controls
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            TextButton(
+                onClick = { showModels = !showModels },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
-                MODEL_TIERS.forEach { (modelId, label) ->
-                    FilterChip(
-                        selected = settings.assistantModelOverride == modelId && !settings.assistantHighThinking,
-                        onClick = {
-                            onToggleHighThinking(false)
-                            onUpdateModelOverride(modelId)
-                        },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                Text(
+                    text = if (showModels) "Hide model options" else "Model options",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
+            }
+            if (showModels) {
+                // Gemini model tier & High Thinking controls
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MODEL_TIERS.forEach { (modelId, label) ->
+                        FilterChip(
+                            selected = settings.assistantModelOverride == modelId && !settings.assistantHighThinking,
+                            onClick = {
+                                onToggleHighThinking(false)
+                                onUpdateModelOverride(modelId)
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Deep thinking (gemini-4-carbon, HIGH)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (settings.assistantHighThinking) palette.aiGlassEdge else palette.textSecondary
+                    )
+                    Switch(
+                        checked = settings.assistantHighThinking,
+                        onCheckedChange = onToggleHighThinking
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Deep thinking (gemini-4-carbon, HIGH)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (settings.assistantHighThinking) palette.aiGlassEdge else palette.textSecondary
-                )
-                Switch(
-                    checked = settings.assistantHighThinking,
-                    onCheckedChange = onToggleHighThinking
-                )
-            }
-
-            if (!sttAvailable && settings.assistantSpeechInputEnabled) {
+            if (showModels && !sttAvailable && settings.assistantSpeechInputEnabled) {
                 Text(
                     text = "Voice input unavailable: no SpeechRecognizer service is installed on this tablet.",
                     style = MaterialTheme.typography.labelSmall,
@@ -315,21 +336,33 @@ fun AssistantScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Bottom
                 ) {
                     Text(
-                        text = "Ask about your messages",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "What should I look into?",
+                        style = MaterialTheme.typography.headlineMedium,
                         color = palette.textPrimary
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Try: “Summarize my unread messages”, “What did Sam say yesterday?”, or “Draft a polite reply saying I’ll call tonight.”",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
+                    Spacer(Modifier.height(16.dp))
+                    listOf(
+                        "Summarize my unread messages",
+                        "Who am I still owing a reply?",
+                        "Draft a reply saying I will call tonight"
+                    ).forEach { suggestion ->
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.textPrimary,
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.textPrimary.copy(alpha = 0.07f))
+                                .clickable { draft = suggestion }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -366,11 +399,11 @@ fun AssistantScreen(
                                     Spacer(Modifier.height(3.dp))
                                 }
                                 Text(
-                                    text = item.content,
+                                    text = boldMarkdown(item.content),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (isErr) palette.danger else if (isUser) palette.textOnSent else palette.textOnAi
                                 )
-                                if (item.modelUsed.isNotBlank()) {
+                                if (showModels && item.modelUsed.isNotBlank()) {
                                     Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = buildString {
@@ -424,5 +457,12 @@ fun AssistantScreen(
             onConfirm = onConfirmTool,
             onCancel = onCancelTool
         )
+    }
+}
+
+private fun boldMarkdown(source: String): AnnotatedString = buildAnnotatedString {
+    source.split("**").forEachIndexed { index, part ->
+        if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part) }
+        else append(part)
     }
 }

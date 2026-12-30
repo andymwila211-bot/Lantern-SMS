@@ -48,155 +48,106 @@ object ProceduralBubbleEngine {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
-    /**
-     * Fetches a cached procedural bubble (with surface-integrated typography) or renders it.
-     * Always prefer invoking on Dispatchers.Default for first-time generation.
-     */
-    fun getOrRender(
+    /** Text laid out once; the bubble is sized from this and painted from the same layouts. */
+    class Lettering(
+        val body: StaticLayout,
+        val footer: StaticLayout,
+        val width: Int,
+        val height: Int,
+        val textX: Float,
+        val textY: Float,
+        val key: String
+    )
+
+    fun layoutText(
         style: BubbleStyle,
-        isSent: Boolean,
-        bodyWidthPx: Int,
-        bodyHeightPx: Int,
         seed: Int,
-        bodyText: String,
-        metaText: String,
-        bodyTextSizePx: Float,
-        metaTextSizePx: Float,
-        padLeftPx: Float,
-        padTopPx: Float,
-        padRightPx: Float,
-        labelText: String? = null
-    ): Bitmap {
-        val qw = ((bodyWidthPx.coerceIn(72, 920) + 3) / 4) * 4
-        val qh = ((bodyHeightPx.coerceIn(48, 680) + 3) / 4) * 4
+        body: String,
+        footer: String,
+        density: Float,
+        fontScale: Float,
+        maxBubblePx: Int
+    ): Lettering {
+        val face = if (style.usesSerifTypography) Typeface.SERIF else Typeface.SANS_SERIF
+        val bold = style == BubbleStyle.STONE || style == BubbleStyle.WOOD
+        val padX = (if (style == BubbleStyle.JELLY) 22f else 20f) * density
+        val limit = (maxBubblePx - padX * 2).toInt().coerceAtLeast(48)
+
+        fun build(text: String, size: Float, weight: Int, alpha: Int): StaticLayout {
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.create(face, weight)
+                textSize = size * density * fontScale
+                color = android.graphics.Color.argb(alpha, 255, 255, 255)
+            }
+            val natural = text.split('\n').maxOf { Layout.getDesiredWidth(it, paint) }
+            val width = kotlin.math.ceil(natural).toInt().coerceIn(1, limit)
+            return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setLineSpacing(0f, 1.06f)
+                .build()
+        }
+
+        val main = build(body, 17.5f, if (bold) Typeface.BOLD else Typeface.NORMAL, 255)
+        val meta = build(footer, 12f, Typeface.NORMAL, 220)
+        val gap = 3f * density
+        val textW = max(main.width, meta.width)
+        val textH = main.height + gap + meta.height
+        // the jelly waist pinches the middle, so taller gels need more headroom
+        val padY = when (style) {
+            BubbleStyle.JELLY -> 13f * density + textH * 0.09f
+            BubbleStyle.STAMP -> 17f * density
+            else -> 15f * density
+        }
+        // room for a leaf so it never sits on the first line
         val variant = BubbleVariationPicker.variantFor(style, seed)
-        val key = "${style.name}_${if (isSent) 1 else 0}_${qw}x${qh}_${seed}_${variant.name}_${metaText.hashCode()}_${labelText.orEmpty().hashCode()}"
+        val leafRoom = if (variant == BubbleShapeVariant.WITH_LEAF || variant == BubbleShapeVariant.BENT_WITH_LEAF) 14f * density else 0f
+        val width = max((textW + padX * 2).roundToInt(), (88f * density).roundToInt())
+        val height = (textH + padY * 2 + leafRoom).roundToInt()
+        return Lettering(main, meta, width, height, (width - textW) / 2f, padY + leafRoom, "$body|$footer|$width|$height")
+    }
 
-        cache.get(key)?.let { return it }
+    fun cached(style: BubbleStyle, isSent: Boolean, seed: Int, text: Lettering): Bitmap? =
+        cache.get("${style.name}|$isSent|$seed|${text.key}")
 
+    /** Call off the main thread. The bitmap extends OVERFLOW_PAD_PX beyond the bubble on every side. */
+    fun getOrRender(style: BubbleStyle, isSent: Boolean, seed: Int, text: Lettering): Bitmap {
+        cached(style, isSent, seed, text)?.let { return it }
+        val variant = BubbleVariationPicker.variantFor(style, seed)
         val bendAmp = when (variant) {
             BubbleShapeVariant.BENT_UP, BubbleShapeVariant.BENT_WITH_LEAF -> -3.2f - ProceduralNoise.hash1(2, seed) * 2.2f
             BubbleShapeVariant.BENT_DOWN -> 3.2f + ProceduralNoise.hash1(2, seed) * 2.2f
             else -> 0f
         }
-        val splitRock = (style == BubbleStyle.STONE && variant == BubbleShapeVariant.SPLIT_ROCK)
-        val withLeaf = (variant == BubbleShapeVariant.WITH_LEAF || variant == BubbleShapeVariant.BENT_WITH_LEAF)
-
-        val targetScale = when {
-            qw > 560 -> 0.82f
-            qw > 360 -> 0.90f
-            else -> 1.00f
-        }
-        val w = (qw * targetScale).roundToInt().coerceAtLeast(56)
-        val h = (qh * targetScale).roundToInt().coerceAtLeast(40)
-        val pad = (OVERFLOW_PAD_PX * targetScale).roundToInt().coerceAtLeast(16)
-        val tw = w + pad * 2
-        val th = h + pad * 2
-
-        val textMask = renderSurfaceTextMask(
-            tw = tw,
-            th = th,
-            bodyText = bodyText,
-            metaText = metaText,
-            labelText = labelText,
-            useSerif = style.usesSerifTypography,
-            bodyTextSize = bodyTextSizePx * targetScale,
-            metaTextSize = metaTextSizePx * targetScale,
-            contentX = pad + (padLeftPx * targetScale),
-            contentY = pad + (padTopPx * targetScale),
-            maxWidth = (w - (padLeftPx + padRightPx) * targetScale).roundToInt().coerceAtLeast(24)
-        )
+        val splitRock = variant == BubbleShapeVariant.SPLIT_ROCK
+        val withLeaf = variant == BubbleShapeVariant.WITH_LEAF || variant == BubbleShapeVariant.BENT_WITH_LEAF
+        val w = text.width
+        val h = text.height
+        val pad = OVERFLOW_PAD_PX
+        val mask = renderSurfaceTextMask(w + pad * 2, h + pad * 2, pad, bendAmp, text)
 
         val bmp = when (style) {
-            BubbleStyle.JELLY -> renderJelly(w, h, pad, isSent, seed, bendAmp * targetScale, textMask)
-            BubbleStyle.STONE -> renderStone(w, h, pad, isSent, seed, bendAmp * targetScale, splitRock, withLeaf, textMask)
-            BubbleStyle.WOOD -> renderWood(w, h, pad, isSent, seed, bendAmp * targetScale, withLeaf, textMask)
-            BubbleStyle.STAMP -> renderStamp(w, h, pad, isSent, seed, textMask)
+            BubbleStyle.JELLY -> renderJelly(w, h, pad, isSent, seed, bendAmp, mask)
+            BubbleStyle.STONE -> renderStone(w, h, pad, isSent, seed, bendAmp, splitRock, withLeaf, mask)
+            BubbleStyle.WOOD -> renderWood(w, h, pad, isSent, seed, bendAmp, withLeaf, mask)
+            BubbleStyle.STAMP -> renderStamp(w, h, pad, isSent, seed, mask)
             BubbleStyle.FROSTED -> Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
-
-        cache.put(key, bmp)
+        cache.put("${style.name}|$isSent|$seed|${text.key}", bmp)
         return bmp
     }
 
-    // -----------------------------------------------------------------------
-    // Renders the exact message layout into a [0..1] alpha mask for surface shading
-    // -----------------------------------------------------------------------
-    private fun renderSurfaceTextMask(
-        tw: Int,
-        th: Int,
-        bodyText: String,
-        metaText: String,
-        labelText: String?,
-        useSerif: Boolean,
-        bodyTextSize: Float,
-        metaTextSize: Float,
-        contentX: Float,
-        contentY: Float,
-        maxWidth: Int
-    ): FloatArray {
+    /** Text as a [0..1] alpha mask, following the slab's bend. */
+    private fun renderSurfaceTextMask(tw: Int, th: Int, pad: Int, bendAmp: Float, text: Lettering): FloatArray {
         val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val tf = if (useSerif) Typeface.SERIF else Typeface.SANS_SERIF
-
-        var cursorY = contentY
-        if (!labelText.isNullOrBlank()) {
-            val lp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = tf
-                textSize = metaTextSize
-                color = android.graphics.Color.argb(215, 255, 255, 255)
-            }
-            val lLayout = StaticLayout.Builder.obtain(labelText, 0, labelText.length, lp, maxWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .build()
-            canvas.save()
-            canvas.translate(contentX, cursorY)
-            lLayout.draw(canvas)
-            canvas.restore()
-            cursorY += lLayout.height + 2f
-        }
-
-        if (bodyText.isNotBlank()) {
-            val bp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = tf
-                textSize = bodyTextSize
-                color = android.graphics.Color.WHITE
-            }
-            val bLayout = StaticLayout.Builder.obtain(bodyText, 0, bodyText.length, bp, maxWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(0f, 1.06f)
-                .build()
-            canvas.save()
-            canvas.translate(contentX, cursorY)
-            bLayout.draw(canvas)
-            canvas.restore()
-            cursorY += bLayout.height + 3f
-        }
-
-        if (metaText.isNotBlank()) {
-            val mp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = tf
-                textSize = metaTextSize
-                color = android.graphics.Color.argb(220, 255, 255, 255)
-            }
-            val mLayout = StaticLayout.Builder.obtain(metaText, 0, metaText.length, mp, maxWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .build()
-            canvas.save()
-            canvas.translate(contentX, cursorY)
-            mLayout.draw(canvas)
-            canvas.restore()
-        }
+        canvas.translate(pad + text.textX, pad + text.textY + bendAmp * 0.6f)
+        text.body.draw(canvas)
+        canvas.translate(0f, text.body.height + 3f)
+        text.footer.draw(canvas)
 
         val pixels = IntArray(tw * th)
         bmp.getPixels(pixels, 0, tw, 0, 0, tw, th)
         bmp.recycle()
-
-        val out = FloatArray(tw * th)
-        for (i in pixels.indices) {
-            out[i] = ((pixels[i] ushr 24) and 0xFF) / 255f
-        }
-        return out
+        return FloatArray(tw * th) { ((pixels[it] ushr 24) and 0xFF) / 255f }
     }
 
     /** Fast separable box-blur approximation of Gaussian blur for halos and carved bevels. */
@@ -485,10 +436,11 @@ object ProceduralBubbleEngine {
                 if (splitRock) {
                     val splitJag = (ProceduralNoise.fbm(yf * 0.085f, xf * 0.02f, seed + 777, 3) - 0.5f) * 15f
                     val seamDist = (xf - splitXBase) + (yf - cy) * splitTilt + splitJag
-                    val gapSdf = gapW - abs(seamDist)
+                    val open = ProceduralNoise.smoothstep(0.45f, 0.95f, abs(yf - cy - bendY) / hh)
+                    val gapSdf = gapW * open - abs(seamDist) - (1f - open) * 1.5f
                     sdf = max(sdf, gapSdf)
                     splitSide = if (seamDist > 0f) 1f else 0f
-                    splitGap = ProceduralNoise.smoothstep(6.0f, 0f, abs(seamDist))
+                    splitGap = ProceduralNoise.smoothstep(6.0f, 0f, abs(seamDist)) * (1f - textCarve[idx] * 0.9f)
                 }
 
                 val alpha = 1f - ProceduralNoise.smoothstep(-0.9f, 1.1f, sdf)

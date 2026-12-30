@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.lantern
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -189,6 +191,8 @@ fun VerticalLampRail(
             .width(80.dp)
             .fillMaxHeight()
             .background(palette.surfaceDim.copy(alpha = if (palette.highContrast) 1f else 0.72f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -216,44 +220,7 @@ fun VerticalLampRail(
 
         Spacer(Modifier.height(10.dp))
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (shelf.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Shelf",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.lampAmber.copy(alpha = 0.8f)
-                    )
-                }
-                items(shelf, key = { "shelf_${it.threadId}" }) { conv ->
-                    LampOrbButton(
-                        conv = conv,
-                        isSelected = conv.threadId == selectedThreadId,
-                        isAllowListed = true,
-                        delayMinutes = delayMinutes,
-                        cobwebsEnabled = cobwebsEnabled,
-                        onClick = { onSelectConversation(conv.threadId) }
-                    )
-                }
-            }
-            if (others.isNotEmpty()) {
-                items(others, key = { "other_${it.threadId}" }) { conv ->
-                    LampOrbButton(
-                        conv = conv,
-                        isSelected = conv.threadId == selectedThreadId,
-                        isAllowListed = false,
-                        delayMinutes = delayMinutes,
-                        cobwebsEnabled = cobwebsEnabled,
-                        onClick = { onSelectConversation(conv.threadId) }
-                    )
-                }
-            }
-        }
+        Spacer(Modifier.weight(1f))
 
         Spacer(Modifier.height(8.dp))
         GlassIconButton(
