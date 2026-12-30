@@ -151,7 +151,7 @@ fun AppSettingsScreen(
             NavRow("Allow-list", "Choose contacts eligible for auto-reply", onOpenAllowList, query)
             NavRow("AI settings", "Provider profiles, API key, prompts, test connection", onOpenAiSettings, query)
             NavRow("Activity log", "Sent, failed, and skipped auto-replies", onOpenActivityLog, query)
-            NavRow("Analytics & ML", "On-device Rust insights and recommendations", onOpenAnalytics, query)
+            NavRow("Analytics", "Insights and suggestions", onOpenAnalytics, query)
 
             SectionHeading("Personal assistant", TablerIcons.Stars, query)
             ToggleRow(
@@ -161,13 +161,13 @@ fun AppSettingsScreen(
                 onCheckedChange = { v -> onUpdateSettings { it.copy(assistantAllowListOnly = v) } }
             )
             ToggleRow(
-                title = "Voice input (SpeechRecognizer)",
+                title = "Voice input",
                 checked = settings.assistantSpeechInputEnabled,
                 query = query,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(assistantSpeechInputEnabled = v) } }
             )
             ToggleRow(
-                title = "Spoken replies (TextToSpeech)",
+                title = "Spoken replies",
                 checked = settings.assistantTtsEnabled,
                 query = query,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(assistantTtsEnabled = v) } }
@@ -175,7 +175,7 @@ fun AppSettingsScreen(
 
             SectionHeading("Security", TablerIcons.ShieldCheck, query)
             ToggleRow(
-                title = "App lock (Biometric / PIN)",
+                title = "App lock",
                 checked = settings.appLockEnabled,
                 query = query,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(appLockEnabled = v) } }
@@ -271,7 +271,7 @@ fun AppSettingsScreen(
                 onCheckedChange = { v -> onUpdateSettings { it.copy(lampFixed = v) } }
             )
             ToggleRow(
-                title = "Real blur (off by default for 2 GB RAM)",
+                title = "Enhanced blur",
                 checked = settings.realBlurEnabled,
                 query = query,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(realBlurEnabled = v) } }
