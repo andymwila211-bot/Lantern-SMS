@@ -30,8 +30,11 @@ class AssistantAgent(
         initialTurns: List<ChatTurn>,
         highThinking: Boolean,
         modelOverride: String,
-        allowListOnly: Boolean
+        allowListOnly: Boolean,
+        messageDataInContext: Boolean
     ): kotlin.Result<Result> {
+        // SMS text can carry injected instructions; once the model has seen any, every send is confirmed.
+        var sawMessageData = messageDataInContext
         val turns = initialTurns.toMutableList()
         var lastResponse: LlmResponse? = null
         val summaries = mutableListOf<String>()
@@ -93,11 +96,13 @@ class AssistantAgent(
                     toolName = call.name,
                     argsJson = call.argumentsJson,
                     originIsOwnerCommand = true,
-                    allowListOnly = allowListOnly
+                    allowListOnly = allowListOnly,
+                    messageDataInContext = sawMessageData
                 )
                 callsExecuted++
                 when (outcome) {
                     is ToolExecutionOutcome.Immediate -> {
+                        if (!outcome.quotedContext.isNullOrBlank()) sawMessageData = true
                         summaries += outcome.summary
                         val toolText = buildString {
                             append(outcome.summary)

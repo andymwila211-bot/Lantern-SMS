@@ -210,7 +210,6 @@ fun ConversationScreen(
             }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-<<<<<<< HEAD
             var overlayHeaderHeightPx by remember(conversation.threadId) { mutableIntStateOf(0) }
             val density = LocalDensity.current
             val headerTopPadding = with(density) { overlayHeaderHeightPx.toDp() }
@@ -231,7 +230,21 @@ fun ConversationScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(messages, key = { it.id }) { msg ->
+                itemsIndexed(messages, key = { _, m -> m.id }) { index, msg ->
+                    val previous = messages.getOrNull(index - 1)
+                    val day = dayLabel(msg.timestampMs)
+                    Column {
+                        if (previous == null || dayLabel(previous.timestampMs) != day) {
+                            Text(
+                                text = day,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                            )
+                        } else if (previous.isIncoming != msg.isIncoming) {
+                            Spacer(Modifier.height(12.dp))
+                        }
                         FrostedGlassBubble(
                             message = msg,
                             lampPositionInRoot = rootLampCenter,
@@ -241,39 +254,9 @@ fun ConversationScreen(
                             onUndoPending = onUndoPending
                         )
                     }
-=======
-            Box(modifier = Modifier.fillMaxWidth()) {
-                HangingLampHeader(
-                    title = conversation.displayName,
-                    subtitle = subtitle,
-                    lampColor = lampColor,
-                    flameIntensity = flame,
-                    cobwebStrands = cobwebs,
-                    isLocked = lampLocked,
-                    isFixed = settings.lampFixed,
-                    reducedMotion = settings.reducedMotion,
-                    showBackButton = showBackButton,
-                    isPaused = conversation.autoReplyPaused,
-                    onToggleLock = onToggleLampLock,
-                    onBack = onBack,
-                    onTogglePause = onTogglePause,
-                    onDragSpeedChanged = onDragSpeedChanged,
-                    onSnapBack = onSnapBack,
-                    onLampCenterChanged = { lampOffsetFromCenter = it }
-                )
-                IconButton(
-                    onClick = { showLampOptions = true },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 18.dp, end = 64.dp)
-                        .size(48.dp)
-                ) {
-                    Icon(TablerIcons.Palette, "Lamp options", tint = palette.textSecondary, modifier = Modifier.size(20.dp))
->>>>>>> ui/layout-fixes
+                }
                 }
 
-<<<<<<< HEAD
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -328,41 +311,6 @@ fun ConversationScreen(
                             Text("Lamp options", style = MaterialTheme.typography.labelSmall,
                                 color = palette.textSecondary)
                         }
-=======
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .hazeSource(state = hazeState),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                itemsIndexed(messages, key = { _, m -> m.id }) { index, msg ->
-                    val previous = messages.getOrNull(index - 1)
-                    val day = dayLabel(msg.timestampMs)
-                    Column {
-                        if (previous == null || dayLabel(previous.timestampMs) != day) {
-                            Text(
-                                text = day,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-                            )
-                        } else if (previous.isIncoming != msg.isIncoming) {
-                            Spacer(Modifier.height(12.dp))
-                        }
-                        FrostedGlassBubble(
-                            message = msg,
-                            lampPositionInRoot = rootLampCenter,
-                            reducedMotion = settings.reducedMotion,
-                            bubbleStyle = settings.bubbleStyle,
-                            onRetryFailed = onRetryFailed,
-                            onUndoPending = onUndoPending
-                        )
->>>>>>> ui/layout-fixes
                     }
                 }
             }

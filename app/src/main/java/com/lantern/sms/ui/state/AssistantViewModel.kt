@@ -111,7 +111,9 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
                     initialTurns = turns,
                     highThinking = prefs.assistantHighThinking,
                     modelOverride = prefs.assistantModelOverride,
-                    allowListOnly = prefs.assistantAllowListOnly
+                    allowListOnly = prefs.assistantAllowListOnly,
+                    // earlier replies may quote messages, so only a first turn with an empty inbox counts as clean
+                    messageDataInContext = unreadContext.isNotBlank() || recentHistory.any { it.role == "assistant" }
                 )
                 if (agentResult.isFailure) {
                     recordError(agentResult.exceptionOrNull()?.message ?: "Assistant request failed.")
