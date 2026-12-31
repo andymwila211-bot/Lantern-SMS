@@ -78,16 +78,6 @@ jobs:
             chmod +x gradlew
           fi
 
-      - name: Run Kotlin unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
-
-      - name: Upload material preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: material-preview
-          path: app/build/previews/materials.png
-          if-no-files-found: warn
-
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon
 
@@ -97,3 +87,19 @@ jobs:
           name: sms-auto-reply-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Cache Robolectric's Android runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-sdk34
+
+      - name: Run Kotlin unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon || (sleep 90 && ./gradlew testDebugUnitTest --no-daemon)
+
+      - name: Upload material preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: material-preview
+          path: app/build/previews/materials.png
+          if-no-files-found: warn
