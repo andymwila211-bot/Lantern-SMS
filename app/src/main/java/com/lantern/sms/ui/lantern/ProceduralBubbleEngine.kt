@@ -9,6 +9,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
+import kotlin.math.tanh
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -95,6 +96,7 @@ object ProceduralBubbleEngine {
         val padY = when (style) {
             BubbleStyle.JELLY -> 13f * density + textH * 0.09f
             BubbleStyle.STAMP -> 17f * density
+            BubbleStyle.WOOD -> 19f * density
             else -> 15f * density
         }
         // room for a leaf so it never sits on the first line
@@ -127,7 +129,7 @@ object ProceduralBubbleEngine {
         val bmp = when (style) {
             BubbleStyle.JELLY -> renderJelly(w, h, pad, isSent, seed, bendAmp, mask)
             BubbleStyle.STONE -> renderStone(w, h, pad, isSent, seed, bendAmp, splitRock, withLeaf, mask)
-            BubbleStyle.WOOD -> renderWood(w, h, pad, isSent, seed, bendAmp, withLeaf, mask)
+            BubbleStyle.WOOD -> renderWood(w, h, pad, isSent, seed, bendAmp, withLeaf, mask, text.body.paint.textSize / 24f)
             BubbleStyle.STAMP -> renderStamp(w, h, pad, isSent, seed, mask)
             BubbleStyle.FROSTED -> Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
@@ -569,8 +571,15 @@ object ProceduralBubbleEngine {
     }
 
     // -----------------------------------------------------------------------
-    // MATERIAL 3: WOOD (Bark Plank + Knots + Pyrographed Wood-Burned Text)
+    // MATERIAL 3: WOOD (live-edge plank: bark rim, growth rings, knots, checks)
+    // Geometry is in "units" tied to the lettering size, so the plank keeps its
+    // proportions at any density or font scale.
     // -----------------------------------------------------------------------
+    private class Knot(
+        val x: Float, val y: Float, val rx: Float, val ry: Float,
+        val cos: Float, val sin: Float, val heartSlope: Float, val heartDepth: Float
+    )
+
     private fun renderWood(
         w: Int,
         h: Int,
@@ -579,195 +588,251 @@ object ProceduralBubbleEngine {
         seed: Int,
         bendAmp: Float,
         withLeaf: Boolean,
-        textMask: FloatArray
+        textMask: FloatArray,
+        unit: Float
     ): Bitmap {
         val tw = w + pad * 2
         val th = h + pad * 2
         val size = tw * th
-        val heightBuf = FloatArray(size)
-        val alphaBuf = FloatArray(size)
-        val shadowBuf = FloatArray(size)
-        val bevelBuf = FloatArray(size)
-        val ringsBuf = FloatArray(size)
-        val fibersBuf = FloatArray(size)
-        val knotBuf = FloatArray(size)
-        val splitBuf = FloatArray(size)
+        val wu = w / unit
+        val hu = h / unit
+        fun noise(x: Float, y: Float, salt: Int, octaves: Int = 3) =
+            ProceduralNoise.fbm(x, y, seed + salt, octaves)
+        fun step(a: Float, b: Float, x: Float) = ProceduralNoise.smoothstep(a, b, x)
+        fun rand(i: Int, lo: Float, hi: Float) = lo + (hi - lo) * ProceduralNoise.hash1(i, seed)
 
-        val textBurnHalo = blurField(textMask, tw, th, radius = 2)
-        val textCarve = blurField(textMask, tw, th, radius = 1)
+        val textHalo = blurField(textMask, tw, th, radius = 6)
 
-        val cx = tw * 0.5f
-        val cy = th * 0.5f
-        val hw = w * 0.5f
-        val hh = h * 0.5f
-
-        val nKnots = 2 + (seed % 2)
-        val kxArr = FloatArray(nKnots)
-        val kyArr = FloatArray(nKnots)
-        val krArr = FloatArray(nKnots)
-        for (k in 0 until nKnots) {
-            kxArr[k] = cx + ((k + 0.5f) / nKnots - 0.5f) * w * 0.78f + (ProceduralNoise.hash1(k * 5 + 1, seed) - 0.5f) * 20f
-            kyArr[k] = cy + (ProceduralNoise.hash1(k * 5 + 2, seed) * 2f - 1f) * (h * 0.34f)
-            krArr[k] = 5.5f + ProceduralNoise.hash1(k * 5 + 3, seed) * 6.5f
+        val knotSpecs = mutableListOf(
+            floatArrayOf(wu * rand(101, .72f, .86f), rand(102, 13f, 18f), rand(103, 12f, 15f), rand(104, 8f, 9.5f)),
+            floatArrayOf(wu * rand(105, .34f, .55f), hu - rand(106, 15f, 19f), rand(107, 14f, 17f), rand(108, 8.5f, 10.5f))
+        )
+        if (wu > 270f) knotSpecs.add(floatArrayOf(wu - rand(109, 26f, 40f), hu * rand(110, .62f, .72f), 10f, 8f))
+        val knots = knotSpecs.mapIndexed { n, k ->
+            val angle = rand(120 + n, -.4f, .4f)
+            val scale = rand(130 + n, .75f, 1.1f)
+            Knot(k[0], k[1], k[2] * scale, k[3] * scale, cos(angle), sin(angle), rand(140 + n, -.7f, .7f), rand(150 + n, .2f, 1f))
         }
 
-        val sy0 = cy - (h * 0.28f) + (ProceduralNoise.hash1(1, seed) - 0.5f) * 4f
-        val sLen0 = w * (0.08f + ProceduralNoise.hash1(2, seed) * 0.07f)
-        val sy1 = cy + (h * 0.28f) + (ProceduralNoise.hash1(8, seed) - 0.5f) * 4f
-        val sLen1 = w * (0.08f + ProceduralNoise.hash1(9, seed) * 0.07f)
-        val notchX = cx + (ProceduralNoise.hash1(41, seed) - 0.5f) * w * 0.55f
-
-        val hiR: Float; val hiG: Float; val hiB: Float
-        val mR: Float; val mG: Float; val mB: Float
-        val dkR: Float; val dkG: Float; val dkB: Float
-        val bnR: Float; val bnG: Float; val bnB: Float
-        if (!isSent) {
-            hiR = 214f / 255f; hiG = 174f / 255f; hiB = 128f / 255f
-            mR = 158f / 255f; mG = 114f / 255f; mB = 72f / 255f
-            dkR = 62f / 255f; dkG = 36f / 255f; dkB = 18f / 255f
-            bnR = 42f / 255f; bnG = 20f / 255f; bnB = 8f / 255f
-        } else {
-            hiR = 170f / 255f; hiG = 118f / 255f; hiB = 72f / 255f
-            mR = 112f / 255f; mG = 68f / 255f; mB = 38f / 255f
-            dkR = 36f / 255f; dkG = 20f / 255f; dkB = 10f / 255f
-            bnR = 24f / 255f; bnG = 11f / 255f; bnB = 4f / 255f
+        // the live edge wanders and swells around each knot; computed once per column / row
+        val top = FloatArray(tw)
+        val bottom = FloatArray(tw)
+        val barkTop = FloatArray(tw)
+        val barkBottom = FloatArray(tw)
+        for (x in 0 until tw) {
+            val xu = (x - pad + .5f) / unit
+            var t = 5f + (noise(xu / 70f, 0f, 1) - .5f) * 13f + (noise(xu / 11f, 0f, 2) - .5f) * 3.4f
+            var b = hu - 5f + (noise(xu / 60f, 0f, 3) - .5f) * 14f + (noise(xu / 10f, 0f, 4) - .5f) * 3.4f
+            for (k in knots) {
+                val d = (xu - k.x) / (k.rx * 1.7f)
+                val bump = exp(-d * d)
+                if (k.y < hu * .3f) t -= 7.5f * bump
+                if (k.y > hu * .7f) b += 6.5f * bump
+            }
+            top[x] = t
+            bottom[x] = b
+            barkTop[x] = 1.8f + step(.35f, .75f, noise(xu / 45f, 0f, 40)) * 3.6f
+            barkBottom[x] = 2.6f + step(.35f, .75f, noise(xu / 38f, 0f, 41)) * 4.6f
         }
+        val left = FloatArray(th)
+        val right = FloatArray(th)
+        for (y in 0 until th) {
+            val yu = (y - pad + .5f) / unit
+            left[y] = 4f + (noise(0f, yu / 30f, 5) - .5f) * 7f + (noise(0f, yu / 6f, 6) - .5f) * 1.4f
+            right[y] = wu - 4f + (noise(0f, yu / 27f, 7) - .5f) * 8f + (noise(0f, yu / 6f, 8) - .5f) * 1.4f
+        }
+
+        // unevenly spaced growth rings
+        val spacing = floatArrayOf(4.5f, 6f, 8f, 11f, 15f)
+        val ringEdge = ArrayList<Float>().apply { add(-60f) }
+        while (ringEdge.last() < hu + 60f) {
+            ringEdge.add(ringEdge.last() + spacing[(ProceduralNoise.hash1(200 + ringEdge.size, seed) * 4.99f).toInt()])
+        }
+        val ringStrength = FloatArray(ringEdge.size) { rand(400 + it, .3f, 1f) }
+
+        val base = if (isSent) floatArrayOf(154f, 96f, 54f) else floatArrayOf(188f, 133f, 80f)
+        val late = if (isSent) floatArrayOf(82f, 44f, 22f) else floatArrayOf(101f, 58f, 28f)
+        val pale = if (isSent) floatArrayOf(190f, 128f, 76f) else floatArrayOf(219f, 171f, 113f)
+        val ink = if (isSent) floatArrayOf(30f, 12f, 4f) else floatArrayOf(48f, 22f, 7f)
+
+        val red = FloatArray(size)
+        val green = FloatArray(size)
+        val blue = FloatArray(size)
+        val height = FloatArray(size)
+        val alpha = FloatArray(size)
+        val sdfBuf = FloatArray(size)
+        val barkBuf = FloatArray(size)
+        val color = FloatArray(3)
+        fun blend(r: Float, g: Float, b: Float, amount: Float) {
+            color[0] += (r - color[0]) * amount
+            color[1] += (g - color[1]) * amount
+            color[2] += (b - color[2]) * amount
+        }
+        fun shade(factor: Float) {
+            color[0] *= factor
+            color[1] *= factor
+            color[2] *= factor
+        }
+        fun smoothMax(a: Float, b: Float) = max(a, b) + max(7f - abs(a - b), 0f).let { it * it / 28f }
 
         for (y in 0 until th) {
-            val yf = y.toFloat()
             val row = y * tw
+            val yPlain = (y - pad + .5f) / unit
             for (x in 0 until tw) {
-                val xf = x.toFloat()
                 val idx = row + x
-                val nx = (xf - cx) / hw
-                val bendY = bendAmp * (1f - nx * nx)
+                val xu = (x - pad + .5f) / unit
+                val nx = (x - tw * .5f) / (w * .5f)
+                val yu = yPlain - bendAmp * (1f - nx * nx) / unit
+                val sdf = smoothMax(smoothMax(top[x] - yu, yu - bottom[x]), smoothMax(left[y] - xu, xu - right[y]))
+                sdfBuf[idx] = sdf
+                alpha[idx] = 1f - step(-.5f, .7f, sdf)
+                if (alpha[idx] <= .004f) continue
+                val clear = (1f - textHalo[idx] * 7f).coerceIn(0f, 1f)
 
-                val topWave = (ProceduralNoise.fbm(xf * 0.025f, 0f, seed + 31, 3) - 0.5f) * 8.2f
-                val botWave = (ProceduralNoise.fbm(xf * 0.025f, 5f, seed + 67, 3) - 0.5f) * 8.8f
-                var edgeBulge = 0f
-                for (k in 0 until nKnots) {
-                    if (abs(kyArr[k] - cy) > h * 0.16f) {
-                        val t = (xf - kxArr[k]) / (krArr[k] * 2.2f)
-                        edgeBulge += exp(-t * t) * (if (kyArr[k] < cy) 4.0f else -4.0f)
-                    }
+                // ring coordinate flows along the board and parts around knots
+                var v = yu + (noise(xu / 130f, yu / 90f, 9) - .5f) * 34f + (noise(xu / 55f, yu / 34f, 10) - .5f) * 6f +
+                    (yu - hu / 2f) * (noise(xu / 100f, 0f, 11) - .5f) * .5f
+                for (k in knots) {
+                    val dx = (xu - k.x) / (k.rx * 2.6f)
+                    val dy = (yu - k.y) / (k.ry * 1.9f)
+                    v -= tanh((yu - k.y) / (k.ry * .55f)) * k.ry * 1.5f * exp(-(dx * dx + dy * dy))
                 }
-                val yTop = cy - hh + bendY + topWave + min(edgeBulge, 0f)
-                val yBot = cy + hh + bendY + botWave + max(edgeBulge, 0f)
-                val endJit = (ProceduralNoise.fbm(2f, yf * 0.08f, seed + 149, 2) - 0.5f) * 4.5f
-                val sdf = max(abs(xf - cx) + endJit * 0.55f - hw, max(yTop - yf, yf - yBot))
-                val alpha = 1f - ProceduralNoise.smoothstep(-0.85f, 1.05f, sdf)
-                alphaBuf[idx] = alpha
+                v += (noise(xu / 16f, yu / 6f, 12) - .5f) * .9f
+                var lo = 0
+                var hi = ringEdge.size - 2
+                while (lo < hi) {
+                    val mid = (lo + hi + 1) / 2
+                    if (ringEdge[mid] < v) lo = mid else hi = mid - 1
+                }
+                val f = (v - ringEdge[lo]) / (ringEdge[lo + 1] - ringEdge[lo])
+                val ring = step(.55f, .9f, f) * (1f - step(.9f, 1f, f)) * ringStrength[lo]
+                val band = noise(v / 14f, xu / 400f, 13)
+                val fibre = noise(xu / 14f, v / .9f, 14)
+                val fleck = step(.68f, .82f, ProceduralNoise.valueNoise(xu / 3.2f, yu / .8f, seed + 15))
 
-                val shSdf = max(abs(xf - (cx + 1.2f)) - hw, max((yTop + 6.5f) - yf, yf - (yBot + 6.5f)))
-                shadowBuf[idx] = exp(-max(shSdf, 0f) / 6.2f) * 0.60f
+                val light = step(.45f, .75f, band)
+                val dark = step(.55f, .28f, band) * .45f
+                for (c in 0..2) color[c] = base[c] + (pale[c] - base[c]) * light + (late[c] - base[c]) * dark
+                blend(late[0], late[1], late[2], (ring * .72f).coerceIn(0f, 1f))
+                shade((1f + (fibre - .5f) * .15f) * (1f - fleck * .09f))
+                var z = -ring * .3f + (fibre - .5f) * .2f
 
-                if (alpha <= 0.004f) continue
-
-                var grainY = yf - bendY + (ProceduralNoise.fbm(xf * 0.017f, yf * 0.042f, seed + 211, 2) - 0.5f) * 12f
-                var knotDark = 0f
-                for (k in 0 until nKnots) {
-                    val dx = (xf - kxArr[k]) * 0.58f
-                    val dy = yf - (kyArr[k] + bendY)
-                    val dist = sqrt(dx * dx + dy * dy) + 1e-4f
-                    val t = dist / (krArr[k] * 2.3f)
-                    grainY += (if (dy >= 0f) 1f else -1f) * exp(-t * t) * krArr[k] * 1.45f
-                    val kRing = sin(dist * 1.1f) * 0.5f + 0.5f
-                    val tk = dist / (krArr[k] * 0.92f)
-                    knotDark = max(knotDark, exp(-tk * tk) * (0.55f + 0.45f * (1f - kRing)))
+                for ((n, k) in knots.withIndex()) {
+                    val dx = xu - k.x
+                    val dy = yu - k.y
+                    if (abs(dx) > k.rx * 3f || abs(dy) > k.ry * 3f) continue
+                    val ux = dx * k.cos + dy * k.sin
+                    val uy = -dx * k.sin + dy * k.cos
+                    val ex = ux / k.rx
+                    val ey = uy / k.ry
+                    val r = sqrt(ex * ex + ey * ey) + (noise(xu / 4f, yu / 4f, 20 + n) - .5f) * .5f
+                    val halo = 1f - step(.9f, 1.75f, r)
+                    blend(late[0] * 1.05f, late[1] * 1.05f, late[2] * 1.05f, halo * (.35f + .45f * (.5f + .5f * sin(r * 13f))) * (.4f + .6f * clear))
+                    val core = (1f - step(.55f, .78f, r)) * clear
+                    blend(46f, 22f, 10f, core)
+                    blend(108f, 62f, 30f, core * step(.5f, .9f, sin(r * 19f)) * .45f)
+                    val line = (uy - ux * k.heartSlope) / .55f
+                    val heart = exp(-line * line) * (1f - step(.3f, .7f, r)) * k.heartDepth * clear
+                    shade(1f - heart * .65f)
+                    z += halo * .8f - core * .3f - heart
                 }
 
-                val rings = (sin(grainY * 0.46f + ProceduralNoise.fbm(xf * 0.028f, yf * 0.11f, seed + 307, 2) * 4.2f) * 0.5f + 0.5f).pow(0.72f)
-                val fibers = ProceduralNoise.fbm(xf * 0.044f, yf * 0.78f, seed + 401, 3)
+                // splits run in from both ends; short checks come off the long edges
+                var crack = 0f
+                fun consider(t: Float, offset: Float, width: Float) {
+                    if (t > 0f) crack = max(crack, 1f - step(width * .35f, width + .45f, offset))
+                }
+                val jag = (noise(xu / 13f, yu / 13f, 30) - .5f) * 6f + (noise(xu / 3f, yu / 3f, 31) - .5f) * 1.8f
+                for (side in 0..1) {
+                    val at = hu * if (side == 0) rand(300, .46f, .54f) else rand(301, .62f, .76f)
+                    val length = wu * if (side == 0) rand(302, .15f, .24f) else rand(303, .08f, .14f)
+                    val dist = if (side == 0) xu - left[y] else right[y] - xu
+                    val t = 1f - dist / length
+                    val width = t.coerceIn(0f, 1f).pow(1.25f) * if (side == 0) 3.1f else 2.1f
+                    consider(t, abs(yu - at - jag - dist * rand(304 + side, -.04f, .04f)), width)
+                }
+                for (n in 0..2) {
+                    val from = wu * rand(310 + n, .08f, .94f)
+                    val dist = if (n % 2 == 0) yu - top[x] else bottom[x] - yu
+                    val t = 1f - dist / rand(320 + n, 7f, 14f)
+                    consider(t, abs(xu - from - dist * rand(330 + n, -.55f, .55f) - jag * .6f), t.coerceIn(0f, 1f) * 1.25f)
+                }
+                crack *= clear
+                blend(28f, 13f, 5f, crack * .94f)
+                z -= crack * 3.2f
 
-                val in0 = (1f - (xf - (cx - hw)) / sLen0).coerceIn(0f, 1f)
-                val w0 = abs(yf - (sy0 + bendY) + (ProceduralNoise.fbm(xf * 0.1f, yf * 0.1f, seed + 601, 2) - 0.5f) * 4.2f)
-                val c0 = (1f - ProceduralNoise.smoothstep(0.3f, 1.6f * in0 + 0.6f, w0)) * ProceduralNoise.smoothstep(0f, 0.18f, in0)
+                // bark rim along the two live edges
+                val wobble = (noise(xu / 9f, yu / 5f, 42) - .5f) * 1.8f
+                val fromTop = yu - top[x] + wobble
+                val fromBottom = bottom[x] - yu + wobble
+                val bark = max(
+                    1f - step(barkTop[x] - .35f, barkTop[x] + .35f, fromTop),
+                    1f - step(barkBottom[x] - .35f, barkBottom[x] + .35f, fromBottom)
+                )
+                val bn = noise(xu / 6f, yu / 1.7f, 43)
+                val furrow = step(.35f, .75f, bn)
+                blend(50f + 54f * furrow, 29f + 39f * furrow, 16f + 24f * furrow, bark)
+                val c1 = (fromTop - barkTop[x] - 1.2f) / 1.1f
+                val c2 = (fromBottom - barkBottom[x] - 1.2f) / 1.1f
+                blend(late[0] * .8f, late[1] * .8f, late[2] * .8f, ((exp(-c1 * c1) + exp(-c2 * c2)) * .85f).coerceIn(0f, 1f))
+                z += bark * ((bn - .5f) * 2f - .5f)
 
-                val in1 = (1f - ((cx + hw) - xf) / sLen1).coerceIn(0f, 1f)
-                val w1 = abs(yf - (sy1 + bendY) + (ProceduralNoise.fbm(xf * 0.1f, yf * 0.1f, seed + 634, 2) - 0.5f) * 4.2f)
-                val c1 = (1f - ProceduralNoise.smoothstep(0.3f, 1.6f * in1 + 0.6f, w1)) * ProceduralNoise.smoothstep(0f, 0.18f, in1)
+                shade(1f - (1f - step(1f, 6f, min(xu - left[y], right[y] - xu))) * .3f)
 
-                val notchW = abs(xf - notchX + (ProceduralNoise.fbm(xf * 0.12f, yf * 0.12f, seed + 733, 2) - 0.5f) * 3f)
-                val notchIn = ((yf - (yBot - 10f)) / 10f).coerceIn(0f, 1f)
-                val notch = (1f - ProceduralNoise.smoothstep(0.25f, 1.5f * notchIn + 0.5f, notchW)) * ProceduralNoise.smoothstep(0f, 0.25f, notchIn)
-
-                val splitMask = max(max(c0, c1), notch * 0.9f)
-                val bevel = ProceduralNoise.smoothstep(0f, 8.8f, -sdf)
-
-                bevelBuf[idx] = bevel
-                ringsBuf[idx] = rings
-                fibersBuf[idx] = fibers
-                knotBuf[idx] = knotDark
-                splitBuf[idx] = splitMask
-                heightBuf[idx] = bevel * 0.72f + rings * 0.18f + fibers * 0.14f - knotDark * 0.24f - splitMask * 0.65f - textCarve[idx] * 0.30f
+                val bevel = (-sdf / 11f).coerceIn(0f, 1f)
+                height[idx] = sqrt(1f - (1f - bevel) * (1f - bevel)) * 9f + z * 1.1f + (noise(xu / 40f, yu / 30f, 45) - .5f) * 3f
+                red[idx] = color[0]
+                green[idx] = color[1]
+                blue[idx] = color[2]
+                barkBuf[idx] = bark
             }
         }
 
+        val shadow = blurField(blurField(alpha, tw, th, radius = 5), tw, th, radius = 5)
         val pixels = IntArray(size)
-        val strength = 4.6f
+        val dropX = (2f * unit).roundToInt()
+        val dropY = (8f * unit).roundToInt()
         for (y in 0 until th) {
             val row = y * tw
-            val ym = (y - 1).coerceAtLeast(0) * tw
-            val yp = (y + 1).coerceAtMost(th - 1) * tw
             for (x in 0 until tw) {
                 val idx = row + x
-                val alpha = alphaBuf[idx]
-                val shA = shadowBuf[idx]
-                if (alpha <= 0.004f) {
-                    pixels[idx] = ProceduralNoise.packArgb(0.04f, 0.02f, 0.01f, shA)
+                val sx = x - dropX
+                val sy = y - dropY
+                val sh = if (sx >= 0 && sy >= 0) shadow[sy * tw + sx] * .72f else 0f
+                val a = alpha[idx]
+                if (a <= .004f) {
+                    pixels[idx] = ProceduralNoise.packArgb(0f, 0f, 0f, sh)
                     continue
                 }
-                val xm = (x - 1).coerceAtLeast(0)
-                val xp = (x + 1).coerceAtMost(tw - 1)
-                val gx = (heightBuf[row + xp] - heightBuf[row + xm]) * 0.5f
-                val gy = (heightBuf[yp + x] - heightBuf[ym + x]) * 0.5f
-                val invLen = 1f / sqrt(gx * gx * strength * strength + gy * gy * strength * strength + 1f)
-                val ndotl = ((-gx * strength) * -0.15f + (-gy * strength) * -0.78f + 0.61f) * invLen
-                val light = (0.42f + 0.78f * ndotl.coerceIn(0f, 1f)) * (1f - (1f - bevelBuf[idx]) * 0.42f)
+                // one warm light from the upper left
+                val gx = (height[row + min(x + 1, tw - 1)] - height[row + max(x - 1, 0)]) * .5f * unit
+                val gy = (height[min(y + 1, th - 1) * tw + x] - height[max(y - 1, 0) * tw + x]) * .5f * unit
+                val inv = 1f / sqrt(gx * gx + gy * gy + 1f)
+                val diffuse = ((gx * .302f + gy * .724f + .623f) * inv).coerceIn(0f, 1f)
+                val gloss = ((gx * .163f + gy * .407f + .9f) * inv).coerceIn(0f, 1f).pow(24) * 20f * (1f - barkBuf[idx])
+                val lit = (.45f + .8f * diffuse) * (1f - .14f * (1f - step(0f, 4f, -sdfBuf[idx])))
 
-                val rMix = ringsBuf[idx] * 0.85f
-                val fib = 0.86f + 0.26f * fibersBuf[idx]
-                val kn = knotBuf[idx]
-                val sp = splitBuf[idx]
-                val tm = textMask[idx]
-                val halo = textBurnHalo[idx]
+                // burnt lettering with a lit lower lip
+                val t = textMask[idx]
+                val lip = (textMask[max(y - 1, 0) * tw + x] - t).coerceIn(0f, 1f) * if (isSent) .7f else 1f
+                var r = red[idx] * lit + gloss + lip * 60f
+                var g = green[idx] * lit + gloss * .86f + lip * 38f
+                var b = blue[idx] * lit + gloss * .66f + lip * 18f
+                r += (ink[0] - r) * t * .96f
+                g += (ink[1] - g) * t * .96f
+                b += (ink[2] - b) * t * .96f
 
-                var cR = (mR * (1f - rMix) + hiR * rMix) * fib
-                var cG = (mG * (1f - rMix) + hiG * rMix) * fib
-                var cB = (mB * (1f - rMix) + hiB * rMix) * fib
-
-                cR = (cR * (1f - kn * 0.56f) + dkR * (kn * 0.34f)) * light
-                cG = (cG * (1f - kn * 0.56f) + dkG * (kn * 0.34f)) * light
-                cB = (cB * (1f - kn * 0.56f) + dkB * (kn * 0.34f)) * light
-
-                cR = cR * (1f - sp * 0.86f) + dkR * (sp * 0.14f)
-                cG = cG * (1f - sp * 0.86f) + dkG * (sp * 0.14f)
-                cB = cB * (1f - sp * 0.86f) + dkB * (sp * 0.14f)
-
-                // Pyrographed toasted halo + wood grain peeking through burned letters
-                val hMul = 1f - halo * 0.22f
-                val fMod = 0.82f + 0.28f * ringsBuf[idx] * fibersBuf[idx]
-                cR = (cR * hMul) * (1f - tm * 0.93f) + (bnR * fMod) * (tm * 0.93f)
-                cG = (cG * hMul) * (1f - tm * 0.93f) + (bnG * fMod) * (tm * 0.93f)
-                cB = (cB * hMul) * (1f - tm * 0.93f) + (bnB * fMod) * (tm * 0.93f)
-
-                val finalA = alpha + shA * (1f - alpha)
-                val invA = 1f / (finalA + 1e-6f)
-                pixels[idx] = ProceduralNoise.packArgb(
-                    (cR * alpha + 0.04f * shA * (1f - alpha)) * invA,
-                    (cG * alpha + 0.02f * shA * (1f - alpha)) * invA,
-                    (cB * alpha + 0.01f * shA * (1f - alpha)) * invA,
-                    finalA
-                )
+                val outA = a + sh * (1f - a)
+                val keep = a / (outA + 1e-6f)
+                pixels[idx] = ProceduralNoise.packArgb(r / 255f * keep, g / 255f * keep, b / 255f * keep, outA)
             }
         }
 
         val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, tw, 0, 0, tw, th)
         if (withLeaf) {
-            val lxPos = pad + w * (if (!isSent) 0.83f else 0.17f)
-            val lyPos = pad + 6f
-            drawPhotorealLeaf(bmp, lxPos, lyPos, if (!isSent) -32f else -148f, scale = 0.90f, seed = seed)
+            val lxPos = pad + w * (if (!isSent) 0.93f else 0.07f)
+            drawPhotorealLeaf(bmp, lxPos, pad + 4f, if (!isSent) -32f else -148f, scale = 0.80f, seed = seed)
         }
         return bmp
     }
