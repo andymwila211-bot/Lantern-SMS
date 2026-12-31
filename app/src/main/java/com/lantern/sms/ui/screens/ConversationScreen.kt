@@ -68,6 +68,7 @@ import com.lantern.sms.data.local.MessageEntity
 import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.ui.components.specularGlassBorder
 import com.lantern.sms.ui.lantern.FrostedGlassBubble
+import com.lantern.sms.ui.lantern.PrefetchBubbles
 import com.lantern.sms.ui.lantern.HangingLampHeader
 import com.lantern.sms.ui.lantern.LanternComposer
 import com.lantern.sms.ui.lantern.LanternScene
@@ -218,6 +219,7 @@ fun ConversationScreen(
             // only establishes the initial resting position; scrolling carries older
             // bubbles underneath the translucent header instead of clipping them.
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                PrefetchBubbles(messages, listState, settings.bubbleStyle)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier

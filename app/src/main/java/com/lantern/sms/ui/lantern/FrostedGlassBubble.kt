@@ -72,6 +72,11 @@ import com.lantern.sms.data.local.MessageEntity
 import com.lantern.sms.data.local.MessageSource
 import com.lantern.sms.data.local.MessageStatus
 import com.lantern.sms.ui.theme.LocalLanternPalette
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,7 +104,9 @@ fun FrostedGlassBubble(
     val isAssistant = message.source == MessageSource.ASSISTANT_REQUEST
 
     var centerInRoot by remember { mutableStateOf(Offset.Zero) }
-    var appeared by remember { mutableStateOf(reducedMotion) }
+    var appeared by remember {
+        mutableStateOf(reducedMotion || System.currentTimeMillis() - message.timestampMs >= 5_000L)
+    }
     LaunchedEffect(Unit) { appeared = true }
     val scaleAlpha by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
@@ -154,43 +161,17 @@ fun FrostedGlassBubble(
         } else null
     }
 
-    val timeLabel = remember(message.timestampMs) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestampMs))
-    }
-
-    val statusLabel = when {
-        !isSent -> ""
-        message.status == MessageStatus.DELIVERED -> "Delivered"
-        message.status == MessageStatus.SENT -> "Sent"
-        message.status == MessageStatus.SENDING && message.dispatchState == 4 -> "Status unknown, check before retry"
-        message.status == MessageStatus.SENDING && message.dispatchState == 0 -> "Queued"
-        message.status == MessageStatus.SENDING -> "Sending…"
-        message.status == MessageStatus.CANCELLED -> "Cancelled before dispatch"
-        message.status == MessageStatus.DELIVERY_FAILED -> "Sent, delivery not confirmed"
-        message.status == MessageStatus.FAILED ->
-            message.errorDetail?.take(72)?.takeIf { it.isNotBlank() }?.let { "Failed: $it" } ?: "Failed"
-        else -> ""
-    }
+    val timeLabel = remember(message.timestampMs) { timeLabelFor(message) }
+    val statusLabel = statusLabelFor(message)
     val canRetry = isSent && message.status == MessageStatus.FAILED && onRetryFailed != null
     val canUndo = isSent && message.status == MessageStatus.SENDING &&
         message.dispatchState == 0 && onUndoPending != null
 
     val screen = LocalDensity.current
-    val footer = listOf(
-        when { isAi -> "AI reply"; isAssistant -> "Sent by assistant"; else -> "" },
-        timeLabel,
-        statusLabel
-    ).filter { it.isNotEmpty() }.joinToString("  ·  ")
+    val footer = footerFor(message)
     val seed = remember(message.id, message.body) { BubbleVariationPicker.seedFor(message.id, message.body) }
-    val carveable = bubbleStyle != BubbleStyle.FROSTED && !solid && attachmentModel == null &&
-        message.body.isNotBlank() && message.body.length <= 500 && message.body.codePoints().noneMatch {
-            Character.getType(it) == Character.OTHER_SYMBOL.toInt()
-        }
-    val lettering = remember(message.body, footer, bubbleStyle, carveable, screen, configuration.screenWidthDp) {
-        if (!carveable) null else ProceduralBubbleEngine.layoutText(
-            bubbleStyle, seed, message.body, footer, screen.density, screen.fontScale,
-            ((configuration.screenWidthDp * 0.76f).coerceAtMost(460f) * screen.density).toInt()
-        ).takeIf { it.height <= 640 }
+    val lettering = remember(message, bubbleStyle, solid, screen, configuration.screenWidthDp) {
+        letteringFor(message, bubbleStyle, solid, screen.density, screen.fontScale, configuration.screenWidthDp)
     }
 
     Column(
@@ -354,3 +335,89 @@ fun FrostedGlassBubble(
         }
     }
 }
+
+private fun timeLabelFor(message: MessageEntity): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestampMs))
+
+private fun statusLabelFor(message: MessageEntity): String {
+    val isSent = !message.isIncoming
+    return when {
+        !isSent -> ""
+        message.status == MessageStatus.DELIVERED -> "Delivered"
+        message.status == MessageStatus.SENT -> "Sent"
+        message.status == MessageStatus.SENDING && message.dispatchState == 4 -> "Status unknown, check before retry"
+        message.status == MessageStatus.SENDING && message.dispatchState == 0 -> "Queued"
+        message.status == MessageStatus.SENDING -> "Sending…"
+        message.status == MessageStatus.CANCELLED -> "Cancelled before dispatch"
+        message.status == MessageStatus.DELIVERY_FAILED -> "Sent, delivery not confirmed"
+        message.status == MessageStatus.FAILED ->
+            message.errorDetail?.take(72)?.takeIf { it.isNotBlank() }?.let { "Failed: $it" } ?: "Failed"
+        else -> ""
+    }
+}
+
+private fun footerFor(message: MessageEntity): String = listOf(
+    when (message.source) {
+        MessageSource.AI_AUTO_REPLY -> "AI reply"
+        MessageSource.ASSISTANT_REQUEST -> "Sent by assistant"
+        else -> ""
+    },
+    timeLabelFor(message),
+    statusLabelFor(message)
+).filter { it.isNotEmpty() }.joinToString("  ·  ")
+
+/** Null when the message is shown as a plain panel instead of a material. */
+private fun letteringFor(
+    message: MessageEntity,
+    style: BubbleStyle,
+    highContrast: Boolean,
+    density: Float,
+    fontScale: Float,
+    screenWidthDp: Int
+): ProceduralBubbleEngine.Lettering? {
+    val path = message.attachmentUri
+    val hasPhoto = !path.isNullOrBlank() && message.attachmentMimeType?.startsWith("image/") != false
+    val carveable = style != BubbleStyle.FROSTED && !highContrast && !hasPhoto &&
+        message.body.isNotBlank() && message.body.length <= 500 && message.body.codePoints().noneMatch {
+            Character.getType(it) == Character.OTHER_SYMBOL.toInt()
+        }
+    if (!carveable) return null
+    return ProceduralBubbleEngine.layoutText(
+        style, BubbleVariationPicker.seedFor(message.id, message.body), message.body, footerFor(message),
+        density, fontScale, ((screenWidthDp * 0.76f).coerceAtMost(460f) * density).toInt()
+    ).takeIf { it.height <= 640 }
+}
+
+/** Renders the slabs just outside the viewport so they are ready before they scroll into it. */
+@Composable
+fun PrefetchBubbles(messages: List<MessageEntity>, listState: LazyListState, style: BubbleStyle) {
+    val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val highContrast = LocalLanternPalette.current.highContrast
+    LaunchedEffect(messages, style, highContrast, density, screenWidthDp) {
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) messages.lastIndex to messages.lastIndex
+            else visible.first().index to visible.last().index
+        }.distinctUntilChanged().collectLatest { (first, last) ->
+            withContext(Dispatchers.Default) {
+                // nearest first, alternating above and below
+                for (step in 0..PREFETCH_AHEAD) {
+                    for (index in listOf(first - step, last + step)) {
+                        ensureActive()
+                        val message = messages.getOrNull(index) ?: continue
+                        val text = letteringFor(
+                            message, style, highContrast, density.density, density.fontScale, screenWidthDp
+                        ) ?: continue
+                        ProceduralBubbleEngine.getOrRender(
+                            style, !message.isIncoming,
+                            BubbleVariationPicker.seedFor(message.id, message.body), text
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val PREFETCH_AHEAD = 14
