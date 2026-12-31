@@ -1,5 +1,6 @@
 package com.lantern.sms
 
+import com.lantern.sms.ui.components.SplashOverlay
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
@@ -72,6 +73,8 @@ class MainActivity : FragmentActivity() {
         runCatching { handleIncomingIntent(intent) }
             .onFailure { CrashReporter.recordWarning("Intent", "Could not process launch intent", it) }
 
+        val fromLauncher = intent?.action == Intent.ACTION_MAIN && intent?.extras == null
+
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
             LanternRoot(
@@ -86,6 +89,7 @@ class MainActivity : FragmentActivity() {
                 onRequestDefaultSmsRole = { requestDefaultSmsRole() },
                 onRequestPermissions = { requestRuntimePermissions() }
             )
+            if (fromLauncher) SplashOverlay(reducedMotion = mainVm.settings.value.reducedMotion)
         }
 
         // Defer system role / permission dialogs until after the first UI frame draws so

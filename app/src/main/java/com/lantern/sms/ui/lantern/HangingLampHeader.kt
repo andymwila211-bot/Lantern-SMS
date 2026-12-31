@@ -97,7 +97,7 @@ fun HangingLampHeader(
     var detached by remember { mutableStateOf(false) }
     val lampOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val statusTop = WindowInsets.statusBars.getTop(density)
-    val restingY = with(density) { 69.dp.toPx() } + statusTop
+    val restingY = with(density) { 96.dp.toPx() } + statusTop
     val maxX = with(density) { 180.dp.toPx() }
     val maxY = with(density) { 360.dp.toPx() }
 
@@ -189,7 +189,7 @@ fun HangingLampHeader(
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lampOffset.value.x.roundToInt(), lampOffset.value.y.roundToInt()) }
-                    .size(width = 56.dp, height = 72.dp)
+                    .size(width = 80.dp, height = 120.dp)
                     .semantics {
                         contentDescription = "Conversation lamp for $title. Double tap to detach and drag."
                     }
@@ -252,14 +252,12 @@ fun HangingLampHeader(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(width = 56.dp, height = 72.dp)) {
-                    drawLantern(
-                        glow = lampColor,
-                        core = palette.lampCore,
-                        flame = flameIntensity.coerceIn(0.25f, 1.2f),
-                        halo = !palette.highContrast
-                    )
-                }
+                RealLamp(
+                    flameColor = lampColor,
+                    modifier = Modifier.size(width = 80.dp, height = 120.dp),
+                    flame = flameIntensity,
+                    halo = !palette.highContrast
+                )
 
                 if (cobwebStrands > 0 && !palette.highContrast) {
                     CobwebOverlay(
@@ -290,61 +288,4 @@ fun HangingLampHeader(
             Spacer(Modifier.height(6.dp))
         }
     }
-}
-
-/** Brass lantern: ring, domed cap, tapered glass lit from inside, ribs and foot. */
-private fun DrawScope.drawLantern(glow: Color, core: Color, flame: Float, halo: Boolean) {
-    val w = size.width
-    val h = size.height
-    val brassLight = Color(0xFFB08A52)
-    val brassDark = Color(0xFF2E2114)
-    val brass = Brush.horizontalGradient(listOf(brassDark, brassLight, brassDark), 0f, w)
-    val flameCenter = Offset(w * 0.5f, h * 0.6f)
-
-    if (halo) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(glow.copy(alpha = 0.5f * flame.coerceAtMost(1f)), Color.Transparent),
-                center = flameCenter, radius = w * 1.1f
-            ),
-            radius = w * 1.1f, center = flameCenter
-        )
-    }
-
-    drawCircle(brass, radius = w * 0.09f, center = Offset(w * 0.5f, h * 0.08f), style = Stroke(w * 0.035f))
-
-    val cap = Path().apply {
-        moveTo(w * 0.18f, h * 0.30f)
-        cubicTo(w * 0.24f, h * 0.18f, w * 0.40f, h * 0.20f, w * 0.44f, h * 0.13f)
-        lineTo(w * 0.56f, h * 0.13f)
-        cubicTo(w * 0.60f, h * 0.20f, w * 0.76f, h * 0.18f, w * 0.82f, h * 0.30f)
-        close()
-    }
-    drawPath(cap, brass)
-
-    val glass = Path().apply {
-        moveTo(w * 0.25f, h * 0.31f)
-        lineTo(w * 0.75f, h * 0.31f)
-        cubicTo(w * 0.90f, h * 0.48f, w * 0.82f, h * 0.70f, w * 0.68f, h * 0.84f)
-        lineTo(w * 0.32f, h * 0.84f)
-        cubicTo(w * 0.18f, h * 0.70f, w * 0.10f, h * 0.48f, w * 0.25f, h * 0.31f)
-        close()
-    }
-    drawPath(
-        glass,
-        Brush.radialGradient(
-            0f to core,
-            0.35f to glow.copy(alpha = 0.95f),
-            1f to glow.copy(alpha = 0.28f),
-            center = flameCenter, radius = w * 0.55f * flame.coerceAtLeast(0.6f)
-        )
-    )
-
-    listOf(0.37f, 0.63f).forEach { x ->
-        drawLine(brassDark.copy(alpha = 0.75f), Offset(w * x, h * 0.31f), Offset(w * x, h * 0.84f), w * 0.022f)
-    }
-    drawPath(glass, brass, style = Stroke(w * 0.035f))
-    drawRoundRect(brass, Offset(w * 0.15f, h * 0.29f), Size(w * 0.70f, h * 0.035f), CornerRadius(4f, 4f))
-    drawRoundRect(brass, Offset(w * 0.27f, h * 0.83f), Size(w * 0.46f, h * 0.07f), CornerRadius(5f, 5f))
-    drawCircle(brass, radius = w * 0.045f, center = Offset(w * 0.5f, h * 0.93f))
 }

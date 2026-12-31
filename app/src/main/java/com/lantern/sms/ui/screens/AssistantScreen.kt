@@ -1,5 +1,17 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.ui.skins.woodBeam
+import com.lantern.sms.ui.lantern.AssistantFlame
+import com.lantern.sms.ui.lantern.RealLamp
+import compose.icons.tablericons.ArrowLeft
+import compose.icons.TablerIcons
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.MarkChatUnread
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -69,7 +81,6 @@ import com.lantern.sms.data.local.AppSettingsState
 import com.lantern.sms.data.local.AssistantMessageEntity
 import com.lantern.sms.domain.PendingToolConfirmation
 import com.lantern.sms.ui.components.ToolConfirmationDialog
-import com.lantern.sms.ui.lantern.HangingLampHeader
 import com.lantern.sms.ui.lantern.LanternComposer
 import com.lantern.sms.ui.lantern.LanternScene
 import com.lantern.sms.ui.state.AssistantPhase
@@ -110,7 +121,7 @@ fun AssistantScreen(
     var draft by remember { mutableStateOf("") }
     var showModels by remember { mutableStateOf(false) }
     var sttStatusMessage by remember { mutableStateOf<String?>(null) }
-    var lampOffset by remember { mutableStateOf(Offset(0f, 120f)) }
+    val lampHeight = with(LocalDensity.current) { 220.dp.toPx() }
     var sceneWidth by remember { mutableStateOf(600f) }
 
     val sttAvailable = remember(context) {
@@ -219,8 +230,8 @@ fun AssistantScreen(
     }
 
     LanternScene(
-        lampPosition = Offset(sceneWidth * 0.5f + lampOffset.x, lampOffset.y),
-        lampColor = if (phase == AssistantPhase.THINKING) palette.aiGlassEdge else palette.lampAmber,
+        lampPosition = Offset(sceneWidth * 0.5f, lampHeight),
+        lampColor = if (phase == AssistantPhase.IDLE) palette.lampAmber else AssistantFlame,
         flameIntensity = 1f,
         dustMotesEnabled = settings.dustMotesEnabled,
         flickerEnabled = settings.flickerEnabled,
@@ -233,46 +244,39 @@ fun AssistantScreen(
             }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                HangingLampHeader(
-                    title = "Assistant",
-                    subtitle = phaseLabel,
-                    lampColor = if (phase != AssistantPhase.IDLE) palette.aiGlassEdge else palette.lampAmber,
-                    flameIntensity = 0.9f + assistantPulse * 0.3f,
-                    isLocked = lampLocked,
-                    isFixed = settings.lampFixed,
-                    reducedMotion = settings.reducedMotion,
-                    showBackButton = true,
-                    onToggleLock = onToggleLampLock,
-                    onBack = onBack,
-                    onLampCenterChanged = { lampOffset = it }
-                )
-                IconButton(
-                    onClick = onClearHistory,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 18.dp, end = 8.dp)
-                        .size(48.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = "Clear assistant history",
-                        tint = palette.textSecondary
+            // top bar: the lamp shrinks in here once a conversation starts
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().woodBeam(83).statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(TablerIcons.ArrowLeft, contentDescription = "Back", tint = palette.textPrimary)
+                }
+                if (history.isNotEmpty()) {
+                    RealLamp(AssistantFlame, Modifier.size(32.dp, 48.dp), flame = 0.7f + assistantPulse * 0.5f)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text("Lantern AI", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                    Text(
+                        phaseLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (phase == AssistantPhase.IDLE) palette.textSecondary else AssistantFlame
                     )
+                }
+                IconButton(onClick = { showModels = !showModels }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = if (showModels) "Hide model options" else "Model options",
+                        tint = if (showModels) AssistantFlame else palette.textSecondary
+                    )
+                }
+                if (history.isNotEmpty()) IconButton(onClick = onClearHistory, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Clear assistant history", tint = palette.textSecondary)
                 }
             }
 
-            TextButton(
-                onClick = { showModels = !showModels },
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Text(
-                    text = if (showModels) "Hide model options" else "Model options",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textSecondary
-                )
-            }
             if (showModels) {
                 // Gemini model tier & High Thinking controls
                 Row(
@@ -336,40 +340,44 @@ fun AssistantScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.Bottom
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    RealLamp(AssistantFlame, Modifier.size(150.dp, 225.dp), flame = 0.8f + assistantPulse * 0.4f)
+                    Spacer(Modifier.height(18.dp))
                     Text(
                         text = "What should I look into?",
                         style = MaterialTheme.typography.headlineMedium,
                         color = palette.textPrimary
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(20.dp))
                     listOf(
-                        "Summarize my unread messages",
-                        "Who am I still owing a reply?",
-                        "Draft a reply saying I will call tonight"
-                    ).forEach { suggestion ->
-                        Text(
-                            text = suggestion,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = palette.textPrimary,
+                        Icons.Rounded.MarkChatUnread to "Summarize my unread messages",
+                        Icons.Rounded.Schedule to "Who am I still owing a reply?",
+                        Icons.Rounded.Edit to "Draft a reply saying I will call tonight"
+                    ).forEach { (icon, suggestion) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .padding(bottom = 8.dp)
+                                .widthIn(max = 460.dp)
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(palette.textPrimary.copy(alpha = 0.07f))
                                 .clickable { draft = suggestion }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        )
+                                .padding(vertical = 15.dp)
+                        ) {
+                            Icon(icon, contentDescription = null, tint = AssistantFlame, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Text(suggestion, style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
+                        }
+                        Box(Modifier.widthIn(max = 460.dp).fillMaxWidth().height(1.dp).background(palette.hairline))
                     }
                 }
             } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     items(history, key = { it.id }) { item ->
                         val isUser = item.role == "user"
@@ -378,30 +386,27 @@ fun AssistantScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
                         ) {
+                            // your words sit in a quiet pill; answers read straight off the page
                             Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(
-                                        when {
-                                            isErr -> palette.danger.copy(alpha = 0.22f)
-                                            isUser -> palette.sentGlassBase
-                                            else -> palette.aiGlassBase
-                                        }
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                modifier = if (isUser) Modifier
+                                    .widthIn(max = 420.dp)
+                                    .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                                    .background(palette.surfaceElevated)
+                                    .padding(horizontal = 16.dp, vertical = 11.dp)
+                                else Modifier.widthIn(max = 520.dp)
                             ) {
                                 if (!item.toolSummary.isNullOrBlank()) {
                                     Text(
                                         text = item.toolSummary,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = palette.lampAmber
+                                        color = AssistantFlame
                                     )
-                                    Spacer(Modifier.height(3.dp))
+                                    Spacer(Modifier.height(5.dp))
                                 }
                                 Text(
                                     text = boldMarkdown(item.content),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isErr) palette.danger else if (isUser) palette.textOnSent else palette.textOnAi
+                                    color = if (isErr) palette.danger else palette.textPrimary
                                 )
                                 if (showModels && item.modelUsed.isNotBlank()) {
                                     Spacer(Modifier.height(3.dp))
@@ -421,6 +426,7 @@ fun AssistantScreen(
             }
 
             LanternComposer(
+                modifier = Modifier.woodBeam(73),
                 text = draft,
                 placeholder = "Ask Lantern Assistant…",
                 onTextChange = { draft = it },

@@ -85,7 +85,6 @@ fun LampOrbButton(
     val cobwebs = if (cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
 
     val orbSize = if (isSelected) 54.dp else if (isAllowListed) 48.dp else 44.dp
-    val initial = conv.displayName.trim().firstOrNull()?.uppercase() ?: "?"
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -103,48 +102,30 @@ fun LampOrbButton(
             modifier = Modifier.size(56.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(orbSize)) {
+            val intensity = when {
+                isSelected -> 1.0f
+                isAllowListed -> 0.80f * flame
+                else -> 0.48f * flame
+            }.coerceIn(0.22f, 1.0f)
+            RealLamp(
+                flameColor = lampColor,
+                modifier = Modifier.size(orbSize * 0.66f, orbSize),
+                flame = intensity,
+                halo = !palette.highContrast
+            )
+            // unread messages hover as fireflies
+            if (conv.unreadCount > 0) Canvas(modifier = Modifier.size(orbSize)) {
                 val radius = size.minDimension / 2f
-                val intensity = when {
-                    isSelected -> 1.0f
-                    isAllowListed -> 0.80f * flame
-                    else -> 0.48f * flame
-                }.coerceIn(0.22f, 1.0f)
-
-                if (!palette.highContrast) {
+                for (i in 0 until conv.unreadCount.coerceAtMost(3)) {
+                    val angle = -0.7f + i * 0.55f
                     drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to lampColor.copy(alpha = 0.45f * intensity),
-                            1f to Color.Transparent
-                        ),
-                        radius = radius * 1.18f
-                    )
-                }
-
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to palette.lampCore.copy(alpha = 0.85f * intensity),
-                        0.55f to lampColor.copy(alpha = 0.90f * intensity),
-                        1f to Color(0xFF15141A).copy(alpha = if (palette.isLight) 0.25f else 0.7f),
-                        center = Offset(center.x - 2f, center.y - 2f),
-                        radius = radius * 0.82f
-                    ),
-                    radius = radius * 0.82f
-                )
-
-                // Tiny hovering unread fireflies
-                if (conv.unreadCount > 0) {
-                    val fireflyCount = conv.unreadCount.coerceAtMost(3)
-                    for (i in 0 until fireflyCount) {
-                        val angle = -0.7f + i * 0.55f
-                        val fx = center.x + kotlin.math.cos(angle) * (radius * 0.95f)
-                        val fy = center.y + kotlin.math.sin(angle) * (radius * 0.95f)
-                        drawCircle(
-                            color = if (recentAiFlicker) palette.aiGlassEdge else palette.lampCore,
-                            radius = 3.2f,
-                            center = Offset(fx, fy)
+                        color = if (recentAiFlicker) palette.aiGlassEdge else palette.lampCore,
+                        radius = 3.2f,
+                        center = Offset(
+                            center.x + kotlin.math.cos(angle) * radius * 0.9f,
+                            center.y + kotlin.math.sin(angle) * radius * 0.9f
                         )
-                    }
+                    )
                 }
             }
 
@@ -155,14 +136,6 @@ fun LampOrbButton(
                     modifier = Modifier.size(orbSize)
                 )
             }
-
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = if (palette.isLight) Color(0xFF21160B) else Color(0xFF181006)
-            )
         }
 
         Text(
@@ -204,16 +177,8 @@ fun VerticalLampRail(
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Assistant lamp shortcut
-        GlassIconButton(
-            icon = TablerIcons.Stars,
-            contentDescription = "Open personal assistant",
-            tint = palette.aiGlassEdge,
-            accentTint = palette.aiGlassEdge,
-            size = 46.dp,
-            iconSize = 21.dp,
-            onClick = onOpenAssistant
-        )
+        // the assistant is the blue-flamed lantern everywhere
+        AssistantMark(onClick = onOpenAssistant)
 
         if (masterAutoReplyOn) {
             Spacer(Modifier.height(4.dp))

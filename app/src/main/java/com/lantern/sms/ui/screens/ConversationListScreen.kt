@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.ui.lantern.AssistantMark
 import com.lantern.sms.ui.skins.woodBeam
 import compose.icons.tablericons.User
 import compose.icons.tablericons.DotsVertical
@@ -168,9 +169,7 @@ fun ConversationListScreen(
                 }
 
                 if (showCompactToolbar) {
-                    IconButton(onClick = onOpenAssistant, modifier = Modifier.size(48.dp)) {
-                        Icon(TablerIcons.Stars, "Open assistant", tint = palette.lampAmber, modifier = Modifier.size(22.dp))
-                    }
+                    AssistantMark(onClick = onOpenAssistant)
                 }
                 Box {
                     var menuOpen by remember { mutableStateOf(false) }
