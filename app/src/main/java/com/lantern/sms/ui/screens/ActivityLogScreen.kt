@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.ui.skins.screenBackground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,7 @@ fun ActivityLogScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.sceneBackground)
+            .screenBackground()
     ) {
         Row(
             modifier = Modifier

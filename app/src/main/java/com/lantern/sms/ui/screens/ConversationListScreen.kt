@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.ui.skins.woodBeam
 import compose.icons.tablericons.User
 import compose.icons.tablericons.DotsVertical
 import androidx.compose.material3.DropdownMenuItem
@@ -448,6 +449,14 @@ private fun ConversationRowCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                // in Wood each conversation is its own short beam
+                if (palette.woodGrain) Modifier
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .woodBeam(100 + (conv.threadId % 5).toInt())
+                else Modifier
+            )
             .background(
                 if (isSelected) palette.textPrimary.copy(alpha = 0.08f) else Color.Transparent
             )

@@ -34,7 +34,8 @@ data class LanternPalette(
     val textOnAi: Color,
     val hairline: Color,
     val danger: Color,
-    val success: Color
+    val success: Color,
+    val woodGrain: Boolean = false
 )
 
 object TimeOfDayPalette {

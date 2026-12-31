@@ -1,5 +1,6 @@
 package com.lantern.sms.ui
 
+import com.lantern.sms.ui.skins.screenBackground
 import androidx.compose.foundation.layout.systemBarsPadding
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
@@ -140,7 +141,8 @@ fun LanternRoot(
         themeMode = settings.themeMode,
         lockNightScene = settings.lockNightScene,
         highContrast = settings.highContrastMode,
-        dynamicColor = settings.dynamicColorEnabled
+        dynamicColor = settings.dynamicColorEnabled,
+        bubbleStyle = settings.bubbleStyle
     ) {
         val palette = LocalLanternPalette.current
 
@@ -156,7 +158,7 @@ fun LanternRoot(
         val insetModifier =
             if (route == LanternRoute.HOME || route == LanternRoute.ASSISTANT) Modifier
             else Modifier.systemBarsPadding()
-        Box(modifier = Modifier.fillMaxSize().background(palette.sceneBackground).then(insetModifier)) {
+        Box(modifier = Modifier.fillMaxSize().screenBackground().then(insetModifier)) {
             when (route) {
                 LanternRoute.ASSISTANT -> AssistantScreen(
                     history = assistantHistory,

@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.ui.skins.woodBeam
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.statusBarsPadding
 import java.util.Locale
@@ -263,11 +264,14 @@ fun ConversationScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to palette.sceneBackground.copy(alpha = 0.96f),
-                                0.68f to palette.sceneBackground.copy(alpha = 0.78f),
-                                1f to palette.sceneBackground.copy(alpha = 0.04f)
+                        .then(
+                            if (palette.woodGrain) Modifier.woodBeam(61)
+                            else Modifier.background(
+                                Brush.verticalGradient(
+                                    0f to palette.sceneBackground.copy(alpha = 0.96f),
+                                    0.68f to palette.sceneBackground.copy(alpha = 0.78f),
+                                    1f to palette.sceneBackground.copy(alpha = 0.04f)
+                                )
                             )
                         )
                         .onGloballyPositioned { overlayHeaderHeightPx = it.size.height }
@@ -325,6 +329,7 @@ fun ConversationScreen(
                     .background(palette.textSecondary.copy(alpha = 0.12f))
             )
             LanternComposer(
+                modifier = Modifier.woodBeam(73),
                 text = draft,
                 placeholder = "Write a message…",
                 onTextChange = {

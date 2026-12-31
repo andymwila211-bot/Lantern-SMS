@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.lantern
 
+import com.lantern.sms.ui.skins.screenBackground
 import android.content.Context
 import android.os.PowerManager
 import androidx.compose.foundation.Canvas
@@ -102,10 +103,10 @@ fun LanternScene(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().then(if (palette.woodGrain) Modifier.screenBackground() else Modifier)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Base wall / scene surface
-            drawRect(color = palette.sceneBackground)
+            if (!palette.woodGrain) drawRect(color = palette.sceneBackground)
 
             if (!palette.highContrast) {
                 // Fine time-of-day ambient wash
@@ -175,7 +176,7 @@ fun LanternScene(
                 )
 
                 // Cached paper-like grain overlay
-                drawIntoCanvas { canvas ->
+                if (!palette.woodGrain) drawIntoCanvas { canvas ->
                     paperPaint.alpha = if (palette.isLight) 16 else 22
                     canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paperPaint)
                 }

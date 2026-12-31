@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.components
 
+import com.lantern.sms.ui.skins.screenBackground
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
@@ -62,7 +63,7 @@ fun BiometricGate(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.sceneBackground)
+            .screenBackground()
             .padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
