@@ -102,17 +102,36 @@ object ProceduralBubbleEngine {
         // room for a leaf so it never sits on the first line
         val variant = BubbleVariationPicker.variantFor(style, seed)
         val leafRoom = if (variant == BubbleShapeVariant.WITH_LEAF || variant == BubbleShapeVariant.BENT_WITH_LEAF) 14f * density else 0f
-        val width = max((textW + padX * 2).roundToInt(), (88f * density).roundToInt())
-        val height = (textH + padY * 2 + leafRoom).roundToInt()
-        return Lettering(main, meta, width, height, (width - textW) / 2f, padY + leafRoom, "$body|$footer|$width|$height")
+        val organic = style == BubbleStyle.STONE || style == BubbleStyle.JELLY
+        val extraW = if (organic) ProceduralNoise.hash1(31, seed) * 34f * density else 0f
+        val extraH = if (organic) ProceduralNoise.hash1(37, seed) * 9f * density else 0f
+        val width = max((textW + padX * 2 + extraW).roundToInt(), (88f * density).roundToInt())
+        val height = (textH + padY * 2 + extraH + leafRoom).roundToInt()
+        return Lettering(main, meta, width, height, (width - textW) / 2f, padY + extraH * ProceduralNoise.hash1(41, seed) + leafRoom, "$body|$footer|$width|$height")
     }
 
     fun cached(style: BubbleStyle, isSent: Boolean, seed: Int, text: Lettering): Bitmap? =
         cache.get("${style.name}|$isSent|$seed|${text.key}")
 
     /** Call off the main thread. The bitmap extends OVERFLOW_PAD_PX beyond the bubble on every side. */
-    fun getOrRender(style: BubbleStyle, isSent: Boolean, seed: Int, text: Lettering): Bitmap {
+    fun getOrRender(style: BubbleStyle, isSent: Boolean, seed: Int, text: Lettering, urgent: Boolean = true): Bitmap {
         cached(style, isSent, seed, text)?.let { return it }
+        if (urgent) waiting.incrementAndGet()
+        try {
+            // one render at a time, each using every core
+            while (!urgent && waiting.get() > 0) Thread.sleep(4)
+            synchronized(renderLock) {
+                return cached(style, isSent, seed, text) ?: render(style, isSent, seed, text)
+            }
+        } finally {
+            if (urgent) waiting.decrementAndGet()
+        }
+    }
+
+    private val renderLock = Any()
+    private val waiting = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun render(style: BubbleStyle, isSent: Boolean, seed: Int, text: Lettering): Bitmap {
         val variant = BubbleVariationPicker.variantFor(style, seed)
         val bendAmp = when (variant) {
             BubbleShapeVariant.BENT_UP, BubbleShapeVariant.BENT_WITH_LEAF -> -3.2f - ProceduralNoise.hash1(2, seed) * 2.2f
@@ -205,12 +224,37 @@ object ProceduralBubbleEngine {
         val th = h + pad * 2
         val pixels = IntArray(tw * th)
         val textGlow = blurField(textMask, tw, th, radius = 2)
+        val textClear = blurField(textMask, tw, th, radius = 6)
 
         val cx = tw * 0.5f
         val cy = th * 0.5f
         val hw = w * 0.5f
         val hh = h * 0.5f
-        val pinch = 0.155f + 0.022f * ProceduralNoise.hash1(3, seed)
+        fun rand(i: Int, lo: Float, hi: Float) = lo + (hi - lo) * ProceduralNoise.hash1(i, seed)
+        // top and bottom sag and swell independently; the two ends differ
+        val gelTop = FloatArray(tw)
+        val gelBottom = FloatArray(tw)
+        val phaseA = rand(51, 0f, 6.28f)
+        val phaseB = rand(52, 0f, 6.28f)
+        val waveA = rand(53, .5f, 1.4f)
+        val waveB = rand(54, .5f, 1.6f)
+        val ampTop = rand(55, 2f, 6f)
+        val ampBottom = rand(56, 2f, 7f)
+        val swellAt = rand(57, -.75f, .75f)
+        val swell = rand(58, -4f, 7f)
+        val lean = rand(59, -4f, 4f)
+        for (x in 0 until tw) {
+            val nx = (x - cx) / hw
+            val bulge = swell * exp(-((nx - swellAt) * (nx - swellAt)) / .09f)
+            gelTop[x] = cy - hh + 3f + ampTop * sin(nx * waveA * 2.6f + phaseA) + lean * nx
+            gelBottom[x] = cy + hh - 3f + ampBottom * sin(nx * waveB * 3.1f + phaseB) + lean * nx + bulge
+        }
+        // top-left, top-right, bottom-left, bottom-right roundness
+        val round = FloatArray(4) { rand(60 + it, .28f, .5f) }
+        val drip = ProceduralNoise.hash1(65, seed) > .62f
+        val dripX = cx + hw * rand(66, .45f, .85f) * (if (ProceduralNoise.hash1(67, seed) > .5f) 1f else -1f)
+        val dripY = cy + hh - 2f
+        val dripR = rand(68, 6f, 11f)
 
         val eR: Float; val eG: Float; val eB: Float
         val dR: Float; val dG: Float; val dB: Float
@@ -255,7 +299,7 @@ object ProceduralBubbleEngine {
         val glowRgbG = gG * glowScale
         val glowRgbB = gB * glowScale
 
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             val yf = y.toFloat()
             val row = y * tw
             for (x in 0 until tw) {
@@ -265,27 +309,36 @@ object ProceduralBubbleEngine {
                 val bendY = bendAmp * (1f - nx * nx)
                 val dyLocal = yf - cy - bendY
 
-                val waist = 1f - pinch * exp(-(nx * nx) / 0.34f)
-                val halfH = hh * waist
-                val rCap = min(halfH, hw * 0.48f)
+                val topEdge = gelTop[x] + bendY
+                val bottomEdge = gelBottom[x] + bendY
+                val mid = (topEdge + bottomEdge) * .5f
+                val halfH = (bottomEdge - topEdge) * .5f
+                val corner = (if (yf > mid) 2 else 0) + (if (xf > cx) 1 else 0)
+                val rCap = min(halfH * 2f * round[corner], hw * 0.48f)
 
-                val qx = abs(xf - cx) - (hw - rCap)
-                val qy = abs(dyLocal) - (halfH - rCap)
-                val sdf = sqrt(max(qx, 0f) * max(qx, 0f) + max(qy, 0f) * max(qy, 0f)) + min(max(qx, qy), 0f) - rCap
+                val qx = abs(xf - cx) - (hw - rCap) + sin(yf * .09f + phaseA) * 1.6f
+                val qy = abs(yf - mid) - (halfH - rCap)
+                var sdf = sqrt(max(qx, 0f) * max(qx, 0f) + max(qy, 0f) * max(qy, 0f)) + min(max(qx, qy), 0f) - rCap
+                if (drip) {
+                    val drop = sqrt((xf - dripX) * (xf - dripX) + (yf - dripY - bendY) * (yf - dripY - bendY)) - dripR
+                    val join = max(9f - abs(sdf - drop), 0f) / 9f
+                    sdf = min(sdf, drop) - join * join * 2.25f
+                }
                 val alpha = 1f - ProceduralNoise.smoothstep(-1.0f, 1.0f, sdf)
 
-                val qyS = abs(yf - (cy + 6.5f) - bendY) - (halfH - rCap)
+                val qyS = abs(yf - (mid + 6.5f)) - (halfH - rCap)
                 val sdfSh = sqrt(max(qx, 0f) * max(qx, 0f) + max(qyS, 0f) * max(qyS, 0f)) + min(max(qx, qyS), 0f) - rCap
                 val causticOuter = exp(-max(sdfSh, 0f) / 8.5f) * 0.40f
                 val shadowOuter = exp(-max(sdfSh, 0f) / 6.2f) * 0.48f
-                val outGlowA = (causticOuter * 0.72f + shadowOuter * 0.28f).coerceIn(0f, 1f)
+                val fade = ProceduralNoise.smoothstep(0f, 12f, min(min(xf, tw - 1 - xf), min(yf, th - 1 - yf)))
+                val outGlowA = (causticOuter * 0.72f + shadowOuter * 0.28f).coerceIn(0f, 1f) * fade
 
                 if (alpha <= 0.004f) {
                     pixels[idx] = ProceduralNoise.packArgb(glowRgbR, glowRgbG, glowRgbB, outGlowA * 0.98f)
                     continue
                 }
 
-                val v = (dyLocal / (halfH + 1e-4f)).coerceIn(-1f, 1f)
+                val v = ((yf - mid) / (halfH + 1e-4f)).coerceIn(-1f, 1f)
                 val innerDist = (-sdf / hh).coerceIn(0f, 1f)
                 val domeZ = sqrt((1f - (1f - innerDist) * (1f - innerDist)).coerceIn(0f, 1f))
                 val fresnel = (1f - domeZ).pow(2.8f)
@@ -298,7 +351,7 @@ object ProceduralBubbleEngine {
                 var cG = (dG * (1f - innerDist * 0.62f) + mG * (innerDist * 0.74f)) * (1f - thickRim * 0.55f) + eG * (thickRim * 0.35f) + gG * (causticBand * 0.66f) + gelN
                 var cB = (dB * (1f - innerDist * 0.62f) + mB * (innerDist * 0.74f)) * (1f - thickRim * 0.55f) + eB * (thickRim * 0.35f) + gB * (causticBand * 0.66f) + gelN
 
-                if (alpha > 0.25f) {
+                if (alpha > 0.25f && textClear[idx] < .01f) {
                     for (bi in 0 until nBubbles) {
                         val bdx = xf - bubX[bi]
                         val bdy = yf - bubY[bi]
@@ -338,7 +391,9 @@ object ProceduralBubbleEngine {
                 val sheenOver = exp(-((v + 0.38f) / 0.28f).pow(2)) * ProceduralNoise.smoothstep(0.95f, 0.20f, absNx) * 0.13f
                 val capGlint = exp(-((absNx - 0.89f) / 0.052f).pow(2)) * exp(-((v + 0.14f) / 0.56f).pow(2)) * 0.34f
                 val botRim = exp(-((v - 0.91f) / 0.060f).pow(2)) * ProceduralNoise.smoothstep(0.97f, 0.42f, absNx) * 0.58f
-                val spec = topBand * 0.40f + topSharp * 0.54f + sheenOver + capGlint + fresnel * 0.50f
+                val glaze = ProceduralNoise.valueNoise(xf * .022f, yf * .05f, seed + 71)
+                val patch = ProceduralNoise.smoothstep(.22f, .7f, glaze)
+                val spec = (topBand * 0.40f + topSharp * 0.54f) * (.25f + .95f * patch) + sheenOver + capGlint + fresnel * 0.50f
 
                 cR += rR * spec + gR * botRim
                 cG += rG * spec + gG * botRim
@@ -411,13 +466,58 @@ object ProceduralBubbleEngine {
             }
             return out
         }
-        val topBig = jag(tw, 24f, 4f)
-        val topSmall = jag(tw, 7f, 1.4f)
-        val bottomBig = jag(tw, 28f, 4f)
-        val bottomSmall = jag(tw, 7f, 1.4f)
-        val leftJag = jag(th, 19f, 4f)
-        val rightJag = jag(th, 19f, 4f)
-        val corners = FloatArray(4) { 17f * random(.5f, 1.2f) }
+        // each rock has its own taper, lean, broken corners and missing bites
+        val topBig = jag(tw, random(18f, 34f), random(2.5f, 5f))
+        val topSmall = jag(tw, 7f, 1.6f)
+        val bottomBig = jag(tw, random(20f, 40f), random(2.5f, 5f))
+        val bottomSmall = jag(tw, 7f, 1.6f)
+        val leftJag = jag(th, random(14f, 26f), 4f)
+        val rightJag = jag(th, random(14f, 26f), 4f)
+        val corners = FloatArray(4) { random(5f, 30f) }
+        val topStart = random(2f, 12f)
+        val topEnd = random(2f, 12f)
+        val bottomStart = random(2f, 10f)
+        val bottomEnd = random(2f, 10f)
+        val leftLean = random(-9f, 9f)
+        val rightLean = random(-9f, 9f)
+        val top = FloatArray(tw)
+        val bottom = FloatArray(tw)
+        for (x in 0 until tw) {
+            val xu = (x - pad + .5f) / unit
+            val t = (xu / wu).coerceIn(0f, 1f)
+            top[x] = topStart + (topEnd - topStart) * t + topBig[x] + topSmall[x]
+            bottom[x] = hu - (bottomStart + (bottomEnd - bottomStart) * t) + bottomBig[x] + bottomSmall[x]
+        }
+        repeat(1 + (random() * 2.6f).toInt()) {
+            val at = random(.12f, .9f) * wu
+            val half = random(8f, 24f)
+            val depth = random(4f, 9f)
+            val fromTop = random() > .5f
+            for (x in 0 until tw) {
+                val bite = 1f - abs((x - pad + .5f) / unit - at) / half
+                if (bite > 0f) {
+                    if (fromTop) top[x] += depth * bite else bottom[x] -= depth * bite
+                }
+            }
+        }
+        val thickness = random(5f, 10f)
+        val facetSize = random(16f, 29f)
+        val bandAmount = if (random() > .55f) random(.1f, .2f) else 0f
+        val bandSlope = random(-.5f, .5f)
+        val rockKind = (random() * 3f).toInt().coerceIn(0, 2)
+
+        fun outline(x: Int, y: Int, px: Float, py: Float, bend: Float, lift: Float): Float {
+            val row = (y - bend - lift * unit).roundToInt().coerceIn(0, th - 1)
+            val v = py - lift
+            val across = (v / hu).coerceIn(0f, 1f) - .5f
+            val left = 8f + leftLean * across + leftJag[row]
+            val right = wu - 8f + rightLean * across + rightJag[row]
+            var d = max(max(top[x] - v, v - bottom[x]), max(left - px, px - right))
+            d = max(d, (corners[0] - (px - left) - (v - top[x])) * .7f)
+            d = max(d, (corners[1] - (right - px) - (v - top[x])) * .7f)
+            d = max(d, (corners[2] - (px - left) - (bottom[x] - v)) * .7f)
+            return max(d, (corners[3] - (right - px) - (bottom[x] - v)) * .7f)
+        }
 
         // a few wandering fractures that start at the rim and fork once
         val crack = FloatArray(size)
@@ -444,27 +544,34 @@ object ProceduralBubbleEngine {
             var x = startX
             var y = startY
             var angle = heading
-            val count = (length / 5f).toInt()
+            val count = (length / 3.5f).toInt()
             for (i in 0 until count) {
-                angle += random(-.55f, .55f) + (heading - angle) * .35f
-                val nextX = x + cos(angle) * 5f
-                val nextY = y + sin(angle) * 5f
-                val wide = width * (1f - i / (count + 1f)).pow(.8f)
+                angle += random(-.95f, .95f) + (heading - angle) * .55f
+                val nextX = x + cos(angle) * 3.5f
+                val nextY = y + sin(angle) * 3.5f
+                val wide = width * (1f - i / (count + 1f)).pow(.6f)
                 segment(x, y, nextX, nextY, wide)
                 x = nextX
                 y = nextY
-                if (forks && i == count / 2) {
+                if (forks && i == count / 3) {
                     val turn = if (random() > .5f) 1f else -1f
-                    fracture(x, y, heading + turn * random(.6f, 1.1f), length * .45f, width * .6f, false)
+                    fracture(x, y, heading + turn * random(.35f, .6f), length * .3f, width * .5f, false)
                 }
             }
         }
-        fracture(wu * random(.72f, .9f), 4f, random(1.7f, 2.5f), random(55f, 85f), 1.4f, true)
-        fracture(wu * random(.3f, .6f), hu - 4f, random(-1.1f, -.4f), random(35f, 60f), 1.1f, true)
+        repeat(2 + (random() * 2f).toInt()) { n ->
+            val fromTop = n % 2 == 0
+            val x = wu * random(.08f, .92f)
+            val slant = random(-.85f, .85f)
+            fracture(
+                x, if (fromTop) top[(pad + x * unit).toInt().coerceIn(0, tw - 1)] else bottom[(pad + x * unit).toInt().coerceIn(0, tw - 1)],
+                (if (fromTop) 1.5708f else -1.5708f) + slant, random(28f, 75f), random(.7f, 1.15f), random() > .5f
+            )
+        }
 
         val splitX = tw * .5f + (ProceduralNoise.hash1(13, seed) - .5f) * (w * .16f)
         val splitTilt = (ProceduralNoise.hash1(17, seed) - .5f) * .24f
-        val gapW = 2f + ProceduralNoise.hash1(19, seed) * 1.1f
+        val gapW = 3.5f + ProceduralNoise.hash1(19, seed) * 2f
 
         // flat chiselled triangles on a turned, warped lattice; continuous, so creases never read as cracks
         fun facet(x: Float, y: Float, cell: Float, c: Float, s: Float, salt: Int): Float {
@@ -487,9 +594,13 @@ object ProceduralBubbleEngine {
             return plane - .5f
         }
 
-        val base = if (isSent) floatArrayOf(170f, 138f, 104f) else floatArrayOf(126f, 128f, 130f)
-        val dark = if (isSent) floatArrayOf(48f, 36f, 28f) else floatArrayOf(40f, 42f, 46f)
-        val light = if (isSent) floatArrayOf(232f, 208f, 172f) else floatArrayOf(208f, 210f, 212f)
+        val base = if (isSent) {
+            arrayOf(floatArrayOf(188f, 154f, 116f), floatArrayOf(178f, 130f, 96f), floatArrayOf(196f, 176f, 142f))[rockKind]
+        } else {
+            arrayOf(floatArrayOf(156f, 158f, 160f), floatArrayOf(134f, 146f, 156f), floatArrayOf(172f, 168f, 156f))[rockKind]
+        }
+        val dark = if (isSent) floatArrayOf(58f, 40f, 30f) else floatArrayOf(52f, 54f, 58f)
+        val light = if (isSent) floatArrayOf(240f, 218f, 184f) else floatArrayOf(222f, 224f, 226f)
         val ink = if (isSent) floatArrayOf(22f, 17f, 13f) else floatArrayOf(14f, 16f, 19f)
 
         val red = FloatArray(size)
@@ -497,8 +608,9 @@ object ProceduralBubbleEngine {
         val blue = FloatArray(size)
         val height = FloatArray(size)
         val alpha = FloatArray(size)
+        val side = BooleanArray(size)
 
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             for (x in 0 until tw) {
                 val idx = y * tw + x
                 val nx = (x - tw * .5f) / (w * .5f)
@@ -506,18 +618,11 @@ object ProceduralBubbleEngine {
                 val px = (x - pad + .5f) / unit
                 val py = (y - pad + .5f - bend) / unit
 
-                val row = (y - bend).roundToInt().coerceIn(0, th - 1)
-                val top = 6f + topBig[x] + topSmall[x]
-                val bottom = hu - 6f + bottomBig[x] + bottomSmall[x]
-                val left = 6f + leftJag[row]
-                val right = wu - 6f + rightJag[row]
-                var sdf = max(max(top - py, py - bottom), max(left - px, px - right))
-                sdf = max(sdf, (corners[0] - (px - 6f) - (py - 6f)) * .7f)
-                sdf = max(sdf, (corners[1] + (px - wu + 6f) - (py - 6f)) * .7f)
-                sdf = max(sdf, (corners[2] - (px - 6f) + (py - hu + 6f)) * .7f)
-                sdf = max(sdf, (corners[3] + (px - wu + 6f) + (py - hu + 6f)) * .7f)
-                if (sdf > 6f) continue
-                sdf += (noise(px / 5f, py / 5f, 1, 2) - .5f) * 3.6f
+                var sdf = outline(x, y, px, py, bend, 0f)
+                val under = outline(x, y, px, py, bend, thickness)
+                if (min(sdf, under) > 6f) continue
+                val chip = (noise(px / 5f, py / 5f, 1, 2) - .5f) * 3.6f
+                sdf += chip
 
                 val clear = (1f - textHalo[idx] * 14f).coerceIn(0f, 1f)
                 var halfTone = 1f
@@ -526,13 +631,25 @@ object ProceduralBubbleEngine {
                     val splitJag = (noise((y - pad) * .085f, x * .02f, 777) - .5f) * 15f
                     val seamDist = (x - splitX) + (y - th * .5f) * splitTilt + splitJag
                     val open = step(.45f, .95f, abs(y - th * .5f - bend) / (h * .5f)) * clear
-                    sdf = max(sdf, (gapW * open - abs(seamDist) - (1f - open) * 1.5f) / unit)
+                    sdf = max(sdf, (gapW * open - abs(seamDist) - (1f - open) * 40f) / unit)
                     halfTone = 1f + (step(-1f, 1f, seamDist) - .5f) * .16f * open
                 }
 
                 val cover = 1f - step(-.5f, .7f, sdf)
-                alpha[idx] = cover
-                if (cover <= .004f) continue
+                // the broken side face that shows below the top surface
+                val flank = (1f - step(-.5f, .7f, under + chip)) * (1f - cover)
+                alpha[idx] = cover + flank
+                if (cover <= .004f) {
+                    if (flank > .004f) {
+                        val streak = value(px / 3.2f, py / 11f, 51)
+                        val shadeSide = .28f + .3f * streak + .12f * value(px / 13f, py / 13f, 52)
+                        red[idx] = base[0] * shadeSide
+                        green[idx] = base[1] * shadeSide
+                        blue[idx] = base[2] * shadeSide
+                        side[idx] = true
+                    }
+                    continue
+                }
 
                 val edge = 1f - step(3f, 17f, -sdf)
                 val turnedX = px * .82f - py * .57f
@@ -540,7 +657,8 @@ object ProceduralBubbleEngine {
                 val fine = value(turnedX / 1.6f, turnedY / 1.6f, 31)
                 val coarse = value(turnedY / 2.6f, turnedX / 2.6f, 32)
                 val mottle = noise(turnedX / 24f, turnedY / 18f, 30)
-                val tone = (1f + (mottle - .5f) * .55f) * halfTone
+                val band = sin((py + px * bandSlope) * .32f + mottle * 5f) * bandAmount
+                val tone = (1f + (mottle - .5f) * .5f + band) * halfTone
                 val darkFleck = step(.72f, .9f, fine) * .45f
                 val lightFleck = step(.76f, .93f, coarse) * .35f
                 var r = base[0] * tone
@@ -557,8 +675,8 @@ object ProceduralBubbleEngine {
                 val halo = (textHalo[idx] * 6f).coerceIn(0f, 1f) * .45f
                 val rounded = 1f - (-sdf / 10f).coerceIn(0f, 1f)
                 var z = sqrt(1f - rounded * rounded) * 10f
-                z += facet(px, py, 21f, .97f, .25f, 10) * 13f * (.45f + .55f * edge)
-                z += facet(px, py, 10f, .75f, .66f, 20) * 4.6f * (.35f + .65f * edge)
+                z += facet(px, py, facetSize, .97f, .25f, 10) * facetSize * .62f * (.45f + .55f * edge)
+                z += facet(px, py, facetSize * .48f, .75f, .66f, 20) * 4.8f * (.35f + .65f * edge)
                 z += (noise(turnedX / 4.5f, turnedY / 4.5f, 33) - .5f) * 1.5f
                 z = z * (1f - halo) + 9f * halo * (1f - edge)
                 height[idx] = z - fracture * 2.6f
@@ -574,7 +692,7 @@ object ProceduralBubbleEngine {
         val pixels = IntArray(size)
         val drop = (5f * unit).roundToInt()
         val lip = max(1, (1.2f * unit).roundToInt())
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             val up = max(y - 1, 0)
             val down = min(y + 1, th - 1)
             for (x in 0 until tw) {
@@ -588,7 +706,7 @@ object ProceduralBubbleEngine {
                 val gx = (height[y * tw + min(x + 1, tw - 1)] - height[y * tw + max(x - 1, 0)]) * .5f * unit
                 val gy = (height[down * tw + x] - height[up * tw + x]) * .5f * unit
                 val diffuse = ((gx * .4f + gy * .7f + .6f) / (1.005f * sqrt(gx * gx + gy * gy + 1f))).coerceIn(0f, 1f)
-                val lit = .22f + 1.2f * diffuse
+                val lit = if (side[idx]) 1f else .3f + 1.12f * diffuse
 
                 val letter = textMask[idx]
                 val above = textMask[max(y - lip, 0) * tw + x]
@@ -682,7 +800,7 @@ object ProceduralBubbleEngine {
         }
         val left = FloatArray(th)
         val right = FloatArray(th)
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             val yu = (y - pad + .5f) / unit
             left[y] = 4f + (noise(0f, yu / 30f, 5) - .5f) * 7f + (noise(0f, yu / 6f, 6) - .5f) * 1.4f
             right[y] = wu - 4f + (noise(0f, yu / 27f, 7) - .5f) * 8f + (noise(0f, yu / 6f, 8) - .5f) * 1.4f
@@ -708,20 +826,20 @@ object ProceduralBubbleEngine {
         val alpha = FloatArray(size)
         val sdfBuf = FloatArray(size)
         val barkBuf = FloatArray(size)
-        val color = FloatArray(3)
-        fun blend(r: Float, g: Float, b: Float, amount: Float) {
-            color[0] += (r - color[0]) * amount
-            color[1] += (g - color[1]) * amount
-            color[2] += (b - color[2]) * amount
-        }
-        fun shade(factor: Float) {
-            color[0] *= factor
-            color[1] *= factor
-            color[2] *= factor
-        }
         fun smoothMax(a: Float, b: Float) = max(a, b) + max(7f - abs(a - b), 0f).let { it * it / 28f }
 
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
+            val color = FloatArray(3)
+            fun blend(r: Float, g: Float, b: Float, amount: Float) {
+                color[0] += (r - color[0]) * amount
+                color[1] += (g - color[1]) * amount
+                color[2] += (b - color[2]) * amount
+            }
+            fun shade(factor: Float) {
+                color[0] *= factor
+                color[1] *= factor
+                color[2] *= factor
+            }
             val row = y * tw
             val yPlain = (y - pad + .5f) / unit
             for (x in 0 until tw) {
@@ -838,7 +956,7 @@ object ProceduralBubbleEngine {
         val pixels = IntArray(size)
         val dropX = (2f * unit).roundToInt()
         val dropY = (8f * unit).roundToInt()
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             val row = y * tw
             for (x in 0 until tw) {
                 val idx = row + x
@@ -894,6 +1012,28 @@ object ProceduralBubbleEngine {
         seed: Int,
         textMask: FloatArray
     ): Bitmap {
+        // continuous flat triangles on a warped lattice: the planes of a once-folded sheet
+        fun creases(x: Float, y: Float, cell: Float, salt: Int): Float {
+            val warp = ProceduralNoise.valueNoise(x / 40f, y / 40f, seed + salt) - .5f
+            var u = (x * .91f - y * .41f) / cell + warp
+            val v = (x * .41f + y * .91f) / cell - warp * .8f
+            u += v * .5f
+            val iu = kotlin.math.floor(u).toInt()
+            val iv = kotlin.math.floor(v).toInt()
+            val fu = u - iu
+            val fv = v - iv
+            fun at(a: Int, b: Int) = ProceduralNoise.hash2(a, b, seed + salt)
+            val h00 = at(iu, iv)
+            val h11 = at(iu + 1, iv + 1)
+            return if (fu > fv) {
+                val h10 = at(iu + 1, iv)
+                h00 + (h10 - h00) * fu + (h11 - h10) * fv
+            } else {
+                val h01 = at(iu, iv + 1)
+                h00 + (h11 - h01) * fu + (h01 - h00) * fv
+            }
+        }
+        val textClear = blurField(textMask, w + pad * 2, h + pad * 2, radius = 9)
         val tw = w + pad * 2
         val th = h + pad * 2
         val size = tw * th
@@ -928,7 +1068,7 @@ object ProceduralBubbleEngine {
             iR = 58f / 255f; iG = 40f / 255f; iB = 24f / 255f
         }
 
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             val yf = y.toFloat()
             val row = y * tw
             val dyRect = abs(yf - cy) - hh
@@ -954,13 +1094,11 @@ object ProceduralBubbleEngine {
 
                 if (alpha <= 0.004f) continue
 
-                val cA = ProceduralNoise.worleyEdge(xf * 0.023f + 0.5f, yf * 0.029f + 0.2f, seed + 1301)
-                val cB = ProceduralNoise.worleyEdge(xf * 0.038f, yf * 0.048f, seed + 1607)
-                val crumple = ProceduralNoise.smoothstep(0f, 0.26f, cA) * 0.65f + ProceduralNoise.smoothstep(0f, 0.22f, cB) * 0.35f
+                val crumple = creases(xf, yf, 74f, 1301) * .75f + creases(xf, yf, 31f, 1607) * .25f
                 val grain = ProceduralNoise.fbm(xf * 0.23f, yf * 0.23f, seed + 1901, 2)
                 grainBuf[idx] = grain
                 perfEdgeBuf[idx] = ProceduralNoise.smoothstep(3.5f, 0f, -sdf) * 0.12f
-                heightBuf[idx] = crumple * 0.62f + grain * 0.14f
+                heightBuf[idx] = crumple * 4.2f + grain * 0.14f
             }
         }
 
@@ -969,7 +1107,7 @@ object ProceduralBubbleEngine {
         val scy = cy - hh * 0.38f
         val waveX0 = cx + hw * 0.18f
 
-        for (y in 0 until th) {
+        Parallel.rows(th) { y ->
             val row = y * tw
             val ym = (y - 1).coerceAtLeast(0) * tw
             val yp = (y + 1).coerceAtMost(th - 1) * tw
@@ -1038,6 +1176,7 @@ object ProceduralBubbleEngine {
                         }
                     }
                 }
+                mark *= (1f - textClear[idx] * 30f).coerceIn(0f, 1f)
                 if (mark > 0f) {
                     cR = cR * (1f - mark) + iR * mark
                     cG = cG * (1f - mark) + iG * mark

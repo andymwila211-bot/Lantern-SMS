@@ -411,7 +411,7 @@ fun PrefetchBubbles(messages: List<MessageEntity>, listState: LazyListState, sty
                         ) ?: continue
                         ProceduralBubbleEngine.getOrRender(
                             style, !message.isIncoming,
-                            BubbleVariationPicker.seedFor(message.id, message.body), text
+                            BubbleVariationPicker.seedFor(message.id, message.body), text, urgent = false
                         )
                     }
                 }

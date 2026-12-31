@@ -40,6 +40,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // a debuggable app runs its pixel loops several times slower on the device
+            isDebuggable = false
             isMinifyEnabled = false
         }
         release {
