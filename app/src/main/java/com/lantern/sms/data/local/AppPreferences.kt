@@ -22,7 +22,7 @@ data class AppSettingsState(
     val assistantSpeechInputEnabled: Boolean = true,
     val assistantTtsEnabled: Boolean = false,
     val assistantHighThinking: Boolean = false,
-    val assistantModelOverride: String = "", // empty = active profile model
+    val assistantModelOverride: String = "",
     val appLockEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val dynamicColorEnabled: Boolean = false,
@@ -82,15 +82,15 @@ class AppPreferences(private val context: Context) {
             assistantModelOverride = prefs.getString("assistant_model_override", "") ?: "",
             appLockEnabled = prefs.getBoolean("app_lock", false),
             themeMode = runCatching {
-                ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.DARK.name)!!)
+                ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
             }.getOrDefault(ThemeMode.DARK),
             dynamicColorEnabled = prefs.getBoolean("dynamic_color", false),
             lockNightScene = prefs.getBoolean("lock_night_scene", false),
             layoutMode = runCatching {
-                LayoutMode.valueOf(prefs.getString("layout_mode", LayoutMode.AUTO.name)!!)
+                LayoutMode.valueOf(prefs.getString("layout_mode", LayoutMode.AUTO.name) ?: LayoutMode.AUTO.name)
             }.getOrDefault(LayoutMode.AUTO),
             lampRowMode = runCatching {
-                LampRowMode.valueOf(prefs.getString("lamp_row_mode", LampRowMode.ORBS.name)!!)
+                LampRowMode.valueOf(prefs.getString("lamp_row_mode", LampRowMode.ORBS.name) ?: LampRowMode.ORBS.name)
             }.getOrDefault(LampRowMode.ORBS),
             cobwebsEnabled = prefs.getBoolean("cobwebs", true),
             dustMotesEnabled = prefs.getBoolean("dust_motes", true),
@@ -108,7 +108,7 @@ class AppPreferences(private val context: Context) {
 
     fun update(block: (AppSettingsState) -> AppSettingsState) {
         val nextRaw = block(_state.value)
-        // Enforce mandatory non-empty disclosure tag.
+
         val next = nextRaw.copy(
             disclosureTemplate = nextRaw.disclosureTemplate.trim().ifEmpty { defaultDisclosure },
             autoReplyDelayMinutes = nextRaw.autoReplyDelayMinutes.coerceIn(1, 1440),

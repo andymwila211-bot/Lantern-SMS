@@ -1,7 +1,3 @@
-//! Phone number normalization (E.164 best-effort), matching, and sender classification.
-
-/// Returns true if the address is a short code (3-6 digits) or contains alphabetic characters
-/// (alphanumeric sender IDs like "BANKALERT" or "Amazon").
 pub fn is_short_code_or_alphanumeric(raw: &str) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -25,12 +21,9 @@ pub fn is_short_code_or_alphanumeric(raw: &str) -> bool {
         return true;
     }
 
-    // Standard short codes are typically 3 to 6 digits (occasionally up to 6 even with country prefix absent).
     digit_count > 0 && digit_count <= 6
 }
 
-/// Normalizes a phone number into E.164 format where possible using an ISO-2 default country code.
-/// Handles `+` international prefixes, `00` IDD prefix, and common domestic leading-zero stripping.
 pub fn normalize_e164(raw: &str, default_country: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -123,8 +116,6 @@ pub fn normalize_e164(raw: &str, default_country: &str) -> String {
     }
 }
 
-/// Checks whether two phone numbers refer to the same subscriber, tolerating formatting differences
-/// and national vs E.164 representation.
 pub fn numbers_match(a: &str, b: &str, default_country: &str) -> bool {
     let na = normalize_e164(a, default_country);
     let nb = normalize_e164(b, default_country);

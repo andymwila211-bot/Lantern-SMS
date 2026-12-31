@@ -28,9 +28,11 @@ import compose.icons.tablericons.ChartBar
 import compose.icons.tablericons.Settings
 import compose.icons.tablericons.Stars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,14 +46,6 @@ import com.lantern.sms.data.local.ConversationEntity
 import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.ui.theme.LocalLanternPalette
 
-/**
- * Conversation lamp rail:
- * - Landscape tablet: vertical left rail of glowing orbs ("lantern shelf" for allow-listed contacts)
- * - Compact / portrait: horizontal lamp strip above the thread list
- * - Unread messages appear as tiny hovering fireflies
- * - Neglect dims the flame and adds cobweb strands past the configured delay
- * - Also houses the Assistant orb, Analytics orb, and Settings button
- */
 @Composable
 fun LampOrbButton(
     conv: ConversationEntity,
@@ -64,7 +58,9 @@ fun LampOrbButton(
 ) {
     val palette = LocalLanternPalette.current
     val baseArgb = conv.customLampColor ?: LanternNative.hashLampColor(conv.displayName)
-    val now = System.currentTimeMillis()
+    val now = remember(conv.lastTimestampMs, conv.unansweredSinceMs, conv.lastAiFlickerMs) {
+        System.currentTimeMillis()
+    }
     val recentAiFlicker = (now - conv.lastAiFlickerMs) in 0L..8_000L
     val lampColor = if (recentAiFlicker) palette.aiGlassEdge else Color(baseArgb)
 
@@ -72,8 +68,10 @@ fun LampOrbButton(
         (now - conv.unansweredSinceMs).coerceAtLeast(0L)
     } else 0L
     val delayMs = delayMinutes.coerceAtLeast(1) * 60_000L
-    val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
-    val cobwebs = if (cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+    val flame = remember(unansweredMs, delayMs) { LanternNative.neglectFlame(unansweredMs, delayMs) }
+    val cobwebs = remember(cobwebsEnabled, unansweredMs, delayMs) {
+        if (cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+    }
 
     val orbSize = if (isSelected) 54.dp else if (isAllowListed) 48.dp else 44.dp
     val initial = conv.displayName.trim().firstOrNull()?.uppercase() ?: "?"
@@ -94,50 +92,50 @@ fun LampOrbButton(
             modifier = Modifier.size(56.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(orbSize)) {
-                val radius = size.minDimension / 2f
-                val intensity = when {
-                    isSelected -> 1.0f
-                    isAllowListed -> 0.80f * flame
-                    else -> 0.48f * flame
-                }.coerceIn(0.22f, 1.0f)
-
-                if (!palette.highContrast) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
+            Spacer(
+                modifier = Modifier
+                    .size(orbSize)
+                    .drawWithCache {
+                        val radius = size.minDimension * 0.5f
+                        val intensity = when {
+                            isSelected -> 1.0f
+                            isAllowListed -> 0.80f * flame
+                            else -> 0.48f * flame
+                        }.coerceIn(0.22f, 1.0f)
+                        val haloRadius = radius * 1.18f
+                        val orbRadius = radius * 0.82f
+                        val haloBrush = Brush.radialGradient(
                             0f to lampColor.copy(alpha = 0.45f * intensity),
                             1f to Color.Transparent
-                        ),
-                        radius = radius * 1.18f
-                    )
-                }
-
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to palette.lampCore.copy(alpha = 0.85f * intensity),
-                        0.55f to lampColor.copy(alpha = 0.90f * intensity),
-                        1f to Color(0xFF15141A).copy(alpha = if (palette.isLight) 0.25f else 0.7f),
-                        center = Offset(center.x - 2f, center.y - 2f),
-                        radius = radius * 0.82f
-                    ),
-                    radius = radius * 0.82f
-                )
-
-                // Tiny hovering unread fireflies
-                if (conv.unreadCount > 0) {
-                    val fireflyCount = conv.unreadCount.coerceAtMost(3)
-                    for (i in 0 until fireflyCount) {
-                        val angle = -0.7f + i * 0.55f
-                        val fx = center.x + kotlin.math.cos(angle) * (radius * 0.95f)
-                        val fy = center.y + kotlin.math.sin(angle) * (radius * 0.95f)
-                        drawCircle(
-                            color = if (recentAiFlicker) palette.aiGlassEdge else palette.lampCore,
-                            radius = 3.2f,
-                            center = Offset(fx, fy)
                         )
+                        val orbBrush = Brush.radialGradient(
+                            0f to palette.lampCore.copy(alpha = 0.85f * intensity),
+                            0.55f to lampColor.copy(alpha = 0.90f * intensity),
+                            1f to Color(0xFF15141A).copy(alpha = if (palette.isLight) 0.25f else 0.7f),
+                            center = Offset(center.x - 2f, center.y - 2f),
+                            radius = orbRadius
+                        )
+                        val fireflyColor = if (recentAiFlicker) palette.aiGlassEdge else palette.lampCore
+                        val fireflyCount = conv.unreadCount.coerceAtMost(3)
+                        onDrawBehind {
+                            if (!palette.highContrast) {
+                                drawCircle(brush = haloBrush, radius = haloRadius)
+                            }
+                            drawCircle(brush = orbBrush, radius = orbRadius)
+                            for (i in 0 until fireflyCount) {
+                                val angle = -0.7f + i * 0.55f
+                                drawCircle(
+                                    color = fireflyColor,
+                                    radius = 3.2f,
+                                    center = Offset(
+                                        center.x + kotlin.math.cos(angle) * (radius * 0.95f),
+                                        center.y + kotlin.math.sin(angle) * (radius * 0.95f)
+                                    )
+                                )
+                            }
+                        }
                     }
-                }
-            }
+            )
 
             if (cobwebs > 0 && !palette.highContrast) {
                 CobwebOverlay(
@@ -192,7 +190,7 @@ fun VerticalLampRail(
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Assistant lamp shortcut
+
         GlassIconButton(
             icon = TablerIcons.Stars,
             contentDescription = "Open personal assistant",

@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,8 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -57,15 +56,10 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Physical frosted-glass pill message bubble with real thickness:
- * - Body gradient
- * - Cached tileable frosted grain texture (with per-bubble offset imperfection)
- * - Thin bright bevel edge facing the lamp's current position
- * - Darker inner rim band conveying thickness
- * - Soft transmitted glow on far side + floor shadow cast away from the lamp
- * - Zero mirror reflections, zero live blur by default
- */
+private val timeFormatLocal = ThreadLocal.withInitial {
+    SimpleDateFormat("HH:mm", Locale.getDefault())
+}
+
 @Composable
 fun FrostedGlassBubble(
     message: MessageEntity,
@@ -84,7 +78,7 @@ fun FrostedGlassBubble(
     val scaleAlpha by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = if (reducedMotion) Spring.DampingRatioNoBouncy else 0.75f,
+            dampingRatio = if (reducedMotion) Spring.DampingRatioNoBouncy else 0.78f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "bubbleAppear"
@@ -100,10 +94,11 @@ fun FrostedGlassBubble(
     val grainOffset = remember(message.id) { ((message.id * 17) % 64).toFloat() }
     val edgeJitter = remember(message.id) { 0.88f + ((message.id % 5) * 0.05f) }
 
-    val glassPaint = remember {
+    val glassPaint = remember(palette.isLight) {
         android.graphics.Paint().apply {
             shader = NoiseTextures.frostedGlassShader()
             isAntiAlias = false
+            alpha = if (palette.isLight) 20 else 28
         }
     }
 
@@ -125,7 +120,7 @@ fun FrostedGlassBubble(
     }
 
     val timeLabel = remember(message.timestampMs) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestampMs))
+        timeFormatLocal.get()?.format(Date(message.timestampMs)).orEmpty()
     }
 
     val statusLabel = when {
@@ -137,10 +132,12 @@ fun FrostedGlassBubble(
         else -> ""
     }
 
+    val imageBorderShape = remember { RoundedCornerShape(14.dp) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(scaleAlpha),
+            .graphicsLayer { alpha = scaleAlpha },
         horizontalAlignment = if (isSent) Alignment.End else Alignment.Start
     ) {
         Box(
@@ -148,96 +145,97 @@ fun FrostedGlassBubble(
                 .widthIn(min = 72.dp, max = 300.dp)
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInRoot()
-                    centerInRoot = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
+                    val next = Offset(pos.x + coords.size.width * 0.5f, pos.y + coords.size.height * 0.5f)
+                    if (next != centerInRoot) centerInRoot = next
                 }
-        ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val radiusPx = 20.dp.toPx()
-                val cr = CornerRadius(radiusPx, radiusPx)
-
-                if (palette.highContrast) {
-                    drawRoundRect(color = baseColor, cornerRadius = cr)
-                    drawRoundRect(color = edgeColor, cornerRadius = cr, style = Stroke(width = 1.6f))
-                    return@Canvas
-                }
-
-                // Compute angle from bubble center toward the lamp
-                val dx = lampPositionInRoot.x - centerInRoot.x
-                val dy = lampPositionInRoot.y - centerInRoot.y
-                val angle = atan2(dy, dx)
-                val lx = cos(angle)
-                val ly = sin(angle)
-
-                // Soft shadow cast away from the lamp onto the scene floor
-                val shadowOffset = Offset(-lx * 5.5f, -ly * 6.5f + 3f)
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = if (palette.isLight) 0.14f else 0.36f),
-                    topLeft = shadowOffset,
-                    size = size,
-                    cornerRadius = cr
-                )
-
-                // Subtle far-side glow where light passes through the glass
-                drawRoundRect(
-                    color = edgeColor.copy(alpha = 0.08f * edgeJitter),
-                    topLeft = Offset(-lx * 2.5f, -ly * 2.5f),
-                    size = size,
-                    cornerRadius = cr
-                )
-
-                // Frosted glass body gradient oriented toward the lamp
-                val startPt = Offset(size.width * (0.5f + lx * 0.5f), size.height * (0.5f + ly * 0.5f))
-                val endPt = Offset(size.width * (0.5f - lx * 0.5f), size.height * (0.5f - ly * 0.5f))
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            baseColor.copy(alpha = (baseColor.alpha + 0.12f).coerceAtMost(0.95f)),
-                            baseColor,
-                            baseColor.copy(alpha = (baseColor.alpha - 0.10f).coerceAtLeast(0.55f))
-                        ),
-                        start = startPt,
-                        end = endPt
-                    ),
-                    cornerRadius = cr
-                )
-
-                // Cached frosted grain imperfection
-                drawIntoCanvas { canvas ->
-                    canvas.save()
-                    val path = android.graphics.Path().apply {
+                .drawWithCache {
+                    val radiusPx = 20.dp.toPx()
+                    val cr = CornerRadius(radiusPx, radiusPx)
+                    val innerCr = CornerRadius(radiusPx - 1.5f, radiusPx - 1.5f)
+                    val innerSize = Size((size.width - 3f).coerceAtLeast(0f), (size.height - 3f).coerceAtLeast(0f))
+                    val clipPath = android.graphics.Path().apply {
                         addRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
                     }
-                    canvas.nativeCanvas.clipPath(path)
-                    canvas.nativeCanvas.translate(grainOffset, grainOffset * 0.5f)
-                    glassPaint.alpha = if (palette.isLight) 20 else 28
-                    canvas.nativeCanvas.drawRect(-grainOffset, -grainOffset * 0.5f, size.width + 64f, size.height + 64f, glassPaint)
-                    canvas.restore()
+                    val shadowColor = Color.Black.copy(alpha = if (palette.isLight) 0.14f else 0.36f)
+                    val innerRimColor = Color.Black.copy(alpha = if (palette.isLight) 0.07f else 0.18f)
+                    val innerStroke = Stroke(width = 2.4f)
+                    val bevelStroke = Stroke(width = 1.25f)
+                    val hcStroke = Stroke(width = 1.6f)
+
+                    onDrawBehind {
+                        if (palette.highContrast) {
+                            drawRoundRect(color = baseColor, cornerRadius = cr)
+                            drawRoundRect(color = edgeColor, cornerRadius = cr, style = hcStroke)
+                            return@onDrawBehind
+                        }
+
+                        val dx = lampPositionInRoot.x - centerInRoot.x
+                        val dy = lampPositionInRoot.y - centerInRoot.y
+                        val angle = atan2(dy, dx)
+                        val lx = cos(angle)
+                        val ly = sin(angle)
+
+                        drawRoundRect(
+                            color = shadowColor,
+                            topLeft = Offset(-lx * 5.5f, -ly * 6.5f + 3f),
+                            size = size,
+                            cornerRadius = cr
+                        )
+
+                        drawRoundRect(
+                            color = edgeColor.copy(alpha = 0.08f * edgeJitter),
+                            topLeft = Offset(-lx * 2.5f, -ly * 2.5f),
+                            size = size,
+                            cornerRadius = cr
+                        )
+
+                        val startPt = Offset(size.width * (0.5f + lx * 0.5f), size.height * (0.5f + ly * 0.5f))
+                        val endPt = Offset(size.width * (0.5f - lx * 0.5f), size.height * (0.5f - ly * 0.5f))
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    baseColor.copy(alpha = (baseColor.alpha + 0.12f).coerceAtMost(0.95f)),
+                                    baseColor,
+                                    baseColor.copy(alpha = (baseColor.alpha - 0.10f).coerceAtLeast(0.55f))
+                                ),
+                                start = startPt,
+                                end = endPt
+                            ),
+                            cornerRadius = cr
+                        )
+
+                        drawIntoCanvas { canvas ->
+                            val nc = canvas.nativeCanvas
+                            nc.save()
+                            nc.clipPath(clipPath)
+                            nc.translate(grainOffset, grainOffset * 0.5f)
+                            nc.drawRect(-grainOffset, -grainOffset * 0.5f, size.width + 64f, size.height + 64f, glassPaint)
+                            nc.restore()
+                        }
+
+                        drawRoundRect(
+                            color = innerRimColor,
+                            topLeft = Offset(1.5f, 1.5f),
+                            size = innerSize,
+                            cornerRadius = innerCr,
+                            style = innerStroke
+                        )
+
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    edgeColor.copy(alpha = (0.72f * edgeJitter).coerceAtMost(0.9f)),
+                                    edgeColor.copy(alpha = 0.14f)
+                                ),
+                                start = startPt,
+                                end = endPt
+                            ),
+                            cornerRadius = cr,
+                            style = bevelStroke
+                        )
+                    }
                 }
-
-                // Darker inner band conveying physical glass thickness
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = if (palette.isLight) 0.07f else 0.18f),
-                    topLeft = Offset(1.5f, 1.5f),
-                    size = Size((size.width - 3f).coerceAtLeast(0f), (size.height - 3f).coerceAtLeast(0f)),
-                    cornerRadius = CornerRadius(radiusPx - 1.5f, radiusPx - 1.5f),
-                    style = Stroke(width = 2.4f)
-                )
-
-                // Thin bright bevel facing the lamp
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            edgeColor.copy(alpha = (0.72f * edgeJitter).coerceAtMost(0.9f)),
-                            edgeColor.copy(alpha = 0.14f)
-                        ),
-                        start = startPt,
-                        end = endPt
-                    ),
-                    cornerRadius = cr,
-                    style = Stroke(width = 1.25f)
-                )
-            }
-
+        ) {
             Column(
                 modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp)
             ) {
@@ -265,11 +263,11 @@ fun FrostedGlassBubble(
                         modifier = Modifier
                             .widthIn(max = 260.dp)
                             .height(176.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(imageBorderShape)
                             .border(
                                 width = 0.75.dp,
                                 color = edgeColor.copy(alpha = 0.28f),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = imageBorderShape
                             )
                     )
                     Spacer(Modifier.height(7.dp))

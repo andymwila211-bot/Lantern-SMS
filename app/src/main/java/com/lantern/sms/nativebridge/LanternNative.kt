@@ -1,14 +1,29 @@
 package com.lantern.sms.nativebridge
 
-/**
- * JNI bridge to the Rust `lantern_core` native library (`liblantern_core.so`).
- * All heavy phone-matching, prompt sanitization, strict JSON tool parsing, TF-IDF search,
- * ML analytics, and lantern lighting math execute in Rust on Android devices.
- *
- * When running on a host JVM (unit tests) where the Android `.so` is unavailable,
- * identical pure-Kotlin routines execute so logic remains deterministically testable.
- */
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.sqrt
+
 object LanternNative {
+    private val FALLBACK_PALETTE = intArrayOf(
+        0xFFE5A456.toInt(),
+        0xFFD98A54.toInt(),
+        0xFFE2BE6B.toInt(),
+        0xFFA8B89A.toInt(),
+        0xFF8AA8BE.toInt(),
+        0xFF9CB6CC.toInt(),
+        0xFFC9938C.toInt(),
+        0xFFB5A3C4.toInt()
+    )
+
+    private val FILTERED_MARKERS = arrayOf(
+        "<|system|>", "<|assistant|>", "<|user|>", "<|im_start|>", "<|im_end|>",
+        "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>", "```tool", "```json", "function_call"
+    )
+
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     @Volatile
     private var nativeLoaded: Boolean = false
 
@@ -113,16 +128,16 @@ object LanternNative {
         if (nativeLoaded) return coneIntensityNative(px, py, lampX, lampY, coneRadius, spread)
         val dx = px - lampX
         val dy = py - lampY
-        val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+        val dist = sqrt(dx * dx + dy * dy)
         val r = coneRadius.coerceAtLeast(1f)
         val downward = if (dy >= 0f) {
-            val hp = (kotlin.math.abs(dx) / (dy * spread.coerceAtLeast(0.25f) + r * 0.28f)).coerceIn(0f, 1.6f)
+            val hp = (abs(dx) / (dy * spread.coerceAtLeast(0.25f) + r * 0.28f)).coerceIn(0f, 1.6f)
             1f / (1f + hp * hp * 0.65f)
         } else {
             val up = (-dy / (r * 0.45f)).coerceIn(0f, 2f)
             (1f - up * 0.55f).coerceAtLeast(0.08f)
         }
-        val radial = (1f / (1f + java.lang.Math.pow((dist / (r * 0.55f)).toDouble(), 2.15).toFloat())).coerceIn(0f, 1f)
+        val radial = (1f / (1f + (dist / (r * 0.55f)).toDouble().pow(2.15).toFloat())).coerceIn(0f, 1f)
         return (radial * downward).coerceIn(0f, 1f)
     }
 
@@ -149,34 +164,20 @@ object LanternNative {
         if (nativeLoaded) return neglectCobwebsNative(unansweredElapsedMs, delayMs)
         if (unansweredElapsedMs <= delayMs.coerceAtLeast(60_000L)) return 0
         val overDays = (unansweredElapsedMs - delayMs.coerceAtLeast(60_000L)).toDouble() / 86_400_000.0
-        return kotlin.math.floor(2.0 + overDays * 3.0).toInt().coerceIn(1, 18)
+        return floor(2.0 + overDays * 3.0).toInt().coerceIn(1, 18)
     }
 
     fun hashLampColor(key: String): Int {
         if (nativeLoaded) return hashLampColorNative(key)
-        val palette = intArrayOf(
-            0xFFE5A456.toInt(),
-            0xFFD98A54.toInt(),
-            0xFFE2BE6B.toInt(),
-            0xFFA8B89A.toInt(),
-            0xFF8AA8BE.toInt(),
-            0xFF9CB6CC.toInt(),
-            0xFFC9938C.toInt(),
-            0xFFB5A3C4.toInt()
-        )
         var hash = 2166136261u
         for (b in key.encodeToByteArray()) {
             hash = hash xor (b.toUByte().toUInt())
             hash *= 16777619u
         }
-        return palette[(hash % palette.size.toUInt()).toInt()]
+        return FALLBACK_PALETTE[(hash % FALLBACK_PALETTE.size.toUInt()).toInt()]
     }
 
     private fun sanitizeFallback(raw: String, maxChars: Int): String {
-        val markers = listOf(
-            "<|system|>", "<|assistant|>", "<|user|>", "<|im_start|>", "<|im_end|>",
-            "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>", "```tool", "```json", "function_call"
-        )
         val sb = StringBuilder(minOf(raw.length, maxChars))
         var prevSpace = false
         for (ch in raw) {
@@ -195,7 +196,7 @@ object LanternNative {
             if (sb.length >= maxChars) break
         }
         var out = sb.toString().trim()
-        for (m in markers) {
+        for (m in FILTERED_MARKERS) {
             out = out.replace(m, "[filtered]", ignoreCase = true)
         }
         return out
@@ -205,13 +206,12 @@ object LanternNative {
     }
 
     private fun finalizeAutoReplyFallback(rawReply: String, disclosureTag: String, maxChars: Int): String {
-        var body = rawReply.trim().trim('"').replace(Regex("\\s+"), " ").trim()
+        var body = rawReply.trim().trim('"').replace(WHITESPACE_REGEX, " ").trim()
         if (body.isEmpty()) return ""
         val limit = maxChars.coerceAtLeast(40)
         if (body.length > limit) {
             val sub = body.substring(0, limit)
-            val sentenceEnd = listOf(sub.lastIndexOf('.'), sub.lastIndexOf('!'), sub.lastIndexOf('?'))
-                .maxOrNull() ?: -1
+            val sentenceEnd = maxOf(sub.lastIndexOf('.'), sub.lastIndexOf('!'), sub.lastIndexOf('?'))
             val cut = if (sentenceEnd > limit / 2) sentenceEnd + 1
             else sub.lastIndexOf(' ').takeIf { it > 0 } ?: limit
             body = body.substring(0, cut).trim()

@@ -14,11 +14,6 @@ import java.util.concurrent.TimeUnit
 object AutoReplyScheduler {
     fun uniqueWorkName(threadId: Long): String = "lantern_auto_reply_thread_$threadId"
 
-    /**
-     * Enqueues a one-time delayed WorkManager job for the conversation.
-     * Uses ExistingWorkPolicy.KEEP so additional unanswered messages from the same
-     * contact do NOT reset the timer started by the first unanswered message.
-     */
     fun scheduleIfNotPending(
         context: Context,
         threadId: Long,

@@ -1,6 +1,3 @@
-//! On-device ML / statistical messaging analytics & TF-IDF search engine in Rust.
-//! Runs entirely locally with zero network calls and minimal memory for a 2 GB RAM tablet.
-
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -101,7 +98,6 @@ const NEGATIVE_TERMS: &[&str] = &[
     "delay", "stuck", "sick", "hurt", "cancel", "fail", "failed", "worried", "urgent", "stress",
 ];
 
-/// Tokenizes text into lowercase alphanumeric words >= 2 chars, excluding stop words.
 pub fn tokenize(text: &str) -> Vec<String> {
     let stop: HashSet<&str> = STOP_WORDS.iter().copied().collect();
     let mut tokens = Vec::new();
@@ -125,7 +121,6 @@ pub fn tokenize(text: &str) -> Vec<String> {
     tokens
 }
 
-/// Computes TF-IDF + substring boost ranking for `search_messages`.
 pub fn search_messages_tfidf(messages: &[MsgRecord], query: &str, limit: usize) -> Vec<SearchHit> {
     let q_lower = query.trim().to_ascii_lowercase();
     if q_lower.is_empty() || messages.is_empty() {
@@ -195,7 +190,6 @@ pub fn search_messages_tfidf(messages: &[MsgRecord], query: &str, limit: usize) 
     hits
 }
 
-/// Logistic urgency score in [0.0, 1.0] computed from lexicon weights, punctuation, and caps ratio.
 pub fn score_urgency(text: &str) -> f64 {
     if text.trim().is_empty() {
         return 0.0;
@@ -225,7 +219,6 @@ pub fn score_urgency(text: &str) -> f64 {
     sigmoid(z)
 }
 
-/// Sentiment score in [-1.0, 1.0].
 pub fn score_sentiment(text: &str) -> f64 {
     let tokens = tokenize(text);
     if tokens.is_empty() {
@@ -251,7 +244,6 @@ pub fn score_sentiment(text: &str) -> f64 {
     }
 }
 
-/// Computes the complete on-device analytics report and personalized recommendations.
 pub fn compute_analytics(messages: &[MsgRecord], now_ms: i64, configured_delay_minutes: i32) -> AnalyticsReport {
     let mut total_incoming = 0usize;
     let mut total_outgoing = 0usize;

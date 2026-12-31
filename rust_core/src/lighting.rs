@@ -1,6 +1,3 @@
-//! Fast lantern lighting math, neglect dimming, and deterministic contact lamp color hashing.
-
-/// Non-linear light cone intensity falloff in [0.0, 1.0].
 pub fn cone_intensity(
     px: f32,
     py: f32,
@@ -14,7 +11,6 @@ pub fn cone_intensity(
     let dist = (dx * dx + dy * dy).sqrt();
     let r = cone_radius.max(1.0);
 
-    // Stronger downward bias to mimic a hanging lantern casting a cone.
     let downward_bias = if dy >= 0.0 {
         let horizontal_penalty = (dx.abs() / (dy * spread.max(0.25) + r * 0.28)).clamp(0.0, 1.6);
         1.0 / (1.0 + horizontal_penalty * horizontal_penalty * 0.65)
@@ -27,8 +23,6 @@ pub fn cone_intensity(
     (radial * downward_bias).clamp(0.0, 1.0)
 }
 
-/// Computes neglect flame multiplier (1.0 fresh, gently dims after 1h, visibly low at delay_ms)
-/// and cobweb strand count (0 until delay_ms passes, grows a few strands per day, capped at 18).
 pub fn neglect_state(unanswered_elapsed_ms: i64, delay_ms: i64) -> (f32, i32) {
     if unanswered_elapsed_ms <= 0 {
         return (1.0, 0);
@@ -58,18 +52,16 @@ pub fn neglect_state(unanswered_elapsed_ms: i64, delay_ms: i64) -> (f32, i32) {
     (flame, cobwebs)
 }
 
-/// Deterministic warm/muted ARGB lamp color hashed from a contact key (FNV-1a).
-/// Picks from restrained physical-glass hues (amber, copper, sage, slate, silver-blue, muted rose).
 pub fn hash_lamp_color(key: &str) -> u32 {
     let palette: [u32; 8] = [
-        0xFFE5A456, // warm amber
-        0xFFD98A54, // burnished copper
-        0xFFE2BE6B, // honey glass
-        0xFFA8B89A, // muted sage
-        0xFF8AA8BE, // dusty slate blue
-        0xFF9CB6CC, // silver blue
-        0xFFC9938C, // soft terracotta
-        0xFFB5A3C4, // dusk heather
+        0xFFE5A456,
+        0xFFD98A54,
+        0xFFE2BE6B,
+        0xFFA8B89A,
+        0xFF8AA8BE,
+        0xFF9CB6CC,
+        0xFFC9938C,
+        0xFFB5A3C4,
     ];
 
     let mut hash: u32 = 2166136261;

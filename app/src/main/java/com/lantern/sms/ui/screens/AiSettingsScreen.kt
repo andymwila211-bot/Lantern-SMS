@@ -190,7 +190,7 @@ fun AiSettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Provider profile switcher
+
             Text("Saved provider profiles", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
             profiles.forEach { p ->
                 val isSelected = p.id == selectedId

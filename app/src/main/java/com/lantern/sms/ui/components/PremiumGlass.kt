@@ -46,10 +46,6 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
-/**
- * Shared specular hairline border gradient simulating light catching the top edge
- * of beveled frosted glass.
- */
 @Composable
 fun specularGlassBorder(
     accent: Color? = null,
@@ -70,12 +66,6 @@ fun specularGlassBorder(
     return Brush.verticalGradient(listOf(topColor, midColor, bottomColor))
 }
 
-/**
- * Haze frosted-glass modifier with automatic high-contrast solid fallback.
- * On Android 12+ (API 31+), Haze uses hardware RenderEffect blur; on Android 11
- * (such as Galaxy Tab A SM-T295) it gracefully renders a lean tinted frosted scrim
- * with zero render-thread stalls or OOM risk.
- */
 @Composable
 fun Modifier.lanternGlassBackdrop(
     hazeState: HazeState?,
@@ -103,9 +93,6 @@ fun Modifier.lanternGlassBackdrop(
         .hazeEffect(state = hazeState, style = style)
 }
 
-/**
- * Elevated frosted glass container with beveled top specular hairline border.
- */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
@@ -147,9 +134,6 @@ fun GlassSurface(
     )
 }
 
-/**
- * Tactile circular glass icon button with subtle spring press compression.
- */
 @Composable
 fun GlassIconButton(
     icon: ImageVector,
@@ -204,9 +188,6 @@ fun GlassIconButton(
     }
 }
 
-/**
- * Quiet uppercase section label with refined tracking and optional leading icon.
- */
 @Composable
 fun GlassSectionHeader(
     title: String,
@@ -237,9 +218,6 @@ fun GlassSectionHeader(
     }
 }
 
-/**
- * Refined empty state card with icon halo and balanced hierarchy.
- */
 @Composable
 fun EditorialEmptyState(
     icon: ImageVector,

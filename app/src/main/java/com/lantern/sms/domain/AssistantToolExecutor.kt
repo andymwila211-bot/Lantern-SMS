@@ -21,13 +21,6 @@ data class PendingToolConfirmation(
     val rawArgsJson: String
 )
 
-/**
- * Executes ONLY the 8 explicitly permitted assistant tools, enforcing:
- * 1. Provenance guard (origin must be an owner command, never incoming SMS data)
- * 2. Rust allow-list tool validation
- * 3. Owner confirmation for `send_sms` (unless contact is explicitly trusted),
- *    `add_to_allow_list`, and `remove_from_allow_list`.
- */
 class AssistantToolExecutor(
     private val db: LanternDatabase,
     private val repository: MessagingRepository,

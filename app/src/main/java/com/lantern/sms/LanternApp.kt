@@ -58,13 +58,11 @@ class LanternApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Never run app initialization inside the isolated `:crash` diagnostic process,
-        // otherwise a broken startup step would crash the crash reporter screen itself.
+
         if (isCrashProcess()) return
 
         CrashReporter.install(this)
 
-        // Probe Rust native bridge status early so it always appears in reports.
         val rustActive = runCatching { LanternNative.isRustActive }.getOrDefault(false)
         CrashReporter.rustCoreStatus = if (rustActive) {
             "Loaded (Rust native liblantern_core.so)"
@@ -102,7 +100,6 @@ class LanternApp : Application() {
                 CrashReporter.recordWarning("Notifications", "Could not create notification channels", err)
             }
 
-            // Seed default LLM provider profiles off the main thread after DB instance exists.
             appScope.launch {
                 runCatching {
                     LanternDatabase.ensureDefaultProfilesSeeded(database)

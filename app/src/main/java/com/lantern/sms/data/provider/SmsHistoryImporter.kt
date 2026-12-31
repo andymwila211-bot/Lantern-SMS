@@ -15,10 +15,6 @@ import com.lantern.sms.domain.PhoneNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Imports existing SMS and basic MMS message records from the Android system provider
- * into Room on first run, keeping batch sizes bounded for a 2 GB RAM tablet.
- */
 class SmsHistoryImporter(
     private val context: Context,
     private val db: LanternDatabase,
@@ -134,7 +130,6 @@ class SmsHistoryImporter(
             batch.clear()
         }
 
-        // Also import recent MMS text summaries/metadata from system provider
         importRecentMmsSummaries(conversations, limit = 100)
 
         if (conversations.isNotEmpty()) {
@@ -233,7 +228,7 @@ class SmsHistoryImporter(
                     val addr = c.getString(0)?.trim()
                     val type = c.getInt(1)
                     if (!addr.isNullOrBlank() && addr != "insert-address-token") {
-                        if (type == 137) return@use addr // FROM
+                        if (type == 137) return@use addr
                         if (fallback == null) fallback = addr
                     }
                 }

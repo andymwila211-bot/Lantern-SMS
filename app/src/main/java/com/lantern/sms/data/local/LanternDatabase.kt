@@ -77,8 +77,7 @@ abstract class LanternDatabase : RoomDatabase() {
                         .fallbackToDestructiveMigrationOnDowngrade()
                         .build()
                         .also { candidate ->
-                            // Force open right now so SQLCipher native errors are caught and
-                            // reported cleanly instead of crashing later on the first query.
+
                             candidate.openHelper.writableDatabase.version
                         }
                 }.onFailure { err ->

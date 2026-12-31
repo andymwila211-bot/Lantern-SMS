@@ -109,7 +109,6 @@ fun AssistantScreen(
         SpeechRecognizer.isRecognitionAvailable(context)
     }
 
-    // Text-to-speech lifecycle
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
         val instance = TextToSpeech(context) { status ->
@@ -132,7 +131,6 @@ fun AssistantScreen(
         }
     }
 
-    // SpeechRecognizer setup
     val recognizer = remember(context, sttAvailable) {
         if (!sttAvailable) null else SpeechRecognizer.createSpeechRecognizer(context)
     }
@@ -185,7 +183,6 @@ fun AssistantScreen(
         }
     }
 
-    // Pulse light when listening, thinking, or speaking
     val infinite = rememberInfiniteTransition(label = "assistantLight")
     val pulse by infinite.animateFloat(
         initialValue = 0.0f,
@@ -254,7 +251,6 @@ fun AssistantScreen(
                 }
             }
 
-            // Gemini model tier & High Thinking controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

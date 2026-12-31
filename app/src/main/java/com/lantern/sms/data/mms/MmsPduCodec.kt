@@ -3,11 +3,6 @@ package com.lantern.sms.data.mms
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
-/**
- * Compact, dependency-free OMA/WAP MMS binary PDU encoder and decoder.
- * Supports building valid `m-send-req` PDUs (multipart/related with SMIL + text + image/attachment)
- * and parsing incoming `m-notification-ind` and `m-retrieve-conf` PDUs.
- */
 object MmsPduCodec {
     private const val HEADER_MESSAGE_TYPE = 0x8C
     private const val HEADER_TRANSACTION_ID = 0x98
@@ -39,7 +34,6 @@ object MmsPduCodec {
         val parts: List<ParsedPart>
     )
 
-    /** Encodes a real MMS `m-send-req` PDU ready for SmsManager.sendMultimediaMessage. */
     fun encodeSendReq(
         recipients: List<String>,
         text: String?,
@@ -49,35 +43,28 @@ object MmsPduCodec {
     ): ByteArray {
         val out = ByteArrayOutputStream(4096)
 
-        // X-Mms-Message-Type: m-send-req
         out.write(HEADER_MESSAGE_TYPE)
         out.write(TYPE_SEND_REQ)
 
-        // X-Mms-Transaction-ID
         out.write(HEADER_TRANSACTION_ID)
         writeTextString(out, transactionId)
 
-        // X-Mms-MMS-Version: 1.2 (0x92 = 0x80 | (1 << 4) | 2)
         out.write(HEADER_MMS_VERSION)
         out.write(0x92)
 
-        // Date (seconds)
         out.write(HEADER_DATE)
         writeLongInteger(out, System.currentTimeMillis() / 1000L)
 
-        // From: insert-address-token (0x81)
         out.write(HEADER_FROM)
         out.write(0x01)
         out.write(0x81)
 
-        // To recipients
         for (addr in recipients) {
             val formatted = if (addr.contains('/')) addr else "$addr/TYPE=PLMN"
             out.write(HEADER_TO)
             writeTextString(out, formatted)
         }
 
-        // Content-Type: application/vnd.wap.multipart.related
         out.write(HEADER_CONTENT_TYPE)
         val ctHeader = "application/vnd.wap.multipart.related"
         writeTextString(out, ctHeader)
@@ -94,12 +81,11 @@ object MmsPduCodec {
             parts.add(Triple("attachment.$ext", attachmentMimeType, attachmentBytes))
         }
 
-        // Multipart body (WAP-230-WSP)
         writeUintVar(out, parts.size)
         for ((name, mime, data) in parts) {
             val headersOut = ByteArrayOutputStream()
             writeTextString(headersOut, mime)
-            // Content-ID header
+
             headersOut.write(0xC0)
             writeTextString(headersOut, "<$name>")
             val headerBytes = headersOut.toByteArray()
@@ -112,7 +98,6 @@ object MmsPduCodec {
         return out.toByteArray()
     }
 
-    /** Parses an incoming WAP Push `m-notification-ind` PDU to obtain Content-Location and Transaction-ID. */
     fun parseNotificationInd(pdu: ByteArray): ParsedNotification? {
         if (pdu.isEmpty()) return null
         var idx = 0
@@ -153,7 +138,7 @@ object MmsPduCodec {
                     idx += 1
                 }
                 HEADER_DATE, 0x88, 0x8E -> {
-                    // Long-integer or value-length fields
+
                     if (idx < pdu.size) {
                         val nextByte = pdu[idx].toInt() and 0xFF
                         if (nextByte <= 30) {
@@ -168,7 +153,7 @@ object MmsPduCodec {
                 }
                 HEADER_CONTENT_TYPE -> break
                 else -> {
-                    // Best-effort skip unknown header byte
+
                     if (field >= 0x80) {
                         if (idx < pdu.size) {
                             val v = pdu[idx].toInt() and 0xFF
@@ -192,7 +177,6 @@ object MmsPduCodec {
         return ParsedNotification(txId.ifBlank { "tx_${System.currentTimeMillis()}" }, contentLoc, fromAddr)
     }
 
-    /** Parses a downloaded `m-retrieve-conf` PDU into sender + text/media parts. */
     fun parseRetrieveConf(pdu: ByteArray): ParsedRetrieveConf {
         var idx = 0
         var fromAddr: String? = null
@@ -209,7 +193,7 @@ object MmsPduCodec {
                     idx = end
                 }
                 HEADER_CONTENT_TYPE -> {
-                    // Skip content type value to reach multipart payload
+
                     if (idx < pdu.size) {
                         val first = pdu[idx].toInt() and 0xFF
                         idx = if (first <= 31) {
@@ -315,7 +299,7 @@ object MmsPduCodec {
 
     private fun readTextString(pdu: ByteArray, start: Int): Pair<String, Int> {
         var i = start
-        if (i < pdu.size && (pdu[i].toInt() and 0xFF) == 0x7F) i++ // Quote char
+        if (i < pdu.size && (pdu[i].toInt() and 0xFF) == 0x7F) i++
         val begin = i
         while (i < pdu.size && pdu[i].toInt() != 0) i++
         val s = String(pdu, begin, (i - begin).coerceAtLeast(0), StandardCharsets.UTF_8)

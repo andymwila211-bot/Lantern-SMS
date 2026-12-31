@@ -268,7 +268,8 @@ fun LanternRoot(
                                 onOpenSettings = { route = LanternRoute.SETTINGS }
                             )
 
-                            if (selectedConv == null) {
+                            val currentConv = selectedConv
+                            if (currentConv == null) {
                                 ConversationListScreen(
                                     conversations = conversations,
                                     allowListedIds = allowListedIds,
@@ -301,24 +302,24 @@ fun LanternRoot(
                                     modifier = Modifier.weight(0.42f)
                                 )
                                 ConversationScreen(
-                                    conversation = selectedConv!!,
+                                    conversation = currentConv,
                                     messages = selectedMsgs,
                                     settings = settings,
-                                    isAllowListed = selectedConv!!.threadId in allowListedIds,
+                                    isAllowListed = currentConv.threadId in allowListedIds,
                                     lampLocked = lampLocked,
                                     showBackButton = false,
                                     onBack = { mainVm.selectConversation(null) },
-                                    onSendSms = { mainVm.sendReply(selectedConv!!.address, it) },
-                                    onSendMms = { text, uri -> mainVm.sendMms(selectedConv!!.address, text, uri) },
+                                    onSendSms = { mainVm.sendReply(currentConv.address, it) },
+                                    onSendMms = { text, uri -> mainVm.sendMms(currentConv.address, text, uri) },
                                     onTogglePause = {
                                         mainVm.toggleConversationPaused(
-                                            selectedConv!!.threadId,
-                                            !selectedConv!!.autoReplyPaused
+                                            currentConv.threadId,
+                                            !currentConv.autoReplyPaused
                                         )
                                     },
                                     onToggleLampLock = { mainVm.toggleLampLock() },
-                                    onLampColorPicked = { mainVm.setConversationLampColor(selectedConv!!.threadId, it) },
-                                    onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(selectedConv!!.threadId, it) },
+                                    onLampColorPicked = { mainVm.setConversationLampColor(currentConv.threadId, it) },
+                                    onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(currentConv.threadId, it) },
                                     onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
                                     onSnapBack = { app.feedback.hapticSnap() },
                                     modifier = Modifier.weight(0.58f)
@@ -326,26 +327,27 @@ fun LanternRoot(
                             }
                         }
                     } else {
-                        if (selectedConv != null) {
+                        val currentConv = selectedConv
+                        if (currentConv != null) {
                             ConversationScreen(
-                                conversation = selectedConv!!,
+                                conversation = currentConv,
                                 messages = selectedMsgs,
                                 settings = settings,
-                                isAllowListed = selectedConv!!.threadId in allowListedIds,
+                                isAllowListed = currentConv.threadId in allowListedIds,
                                 lampLocked = lampLocked,
                                 showBackButton = true,
                                 onBack = { mainVm.selectConversation(null) },
-                                onSendSms = { mainVm.sendReply(selectedConv!!.address, it) },
-                                onSendMms = { text, uri -> mainVm.sendMms(selectedConv!!.address, text, uri) },
+                                onSendSms = { mainVm.sendReply(currentConv.address, it) },
+                                onSendMms = { text, uri -> mainVm.sendMms(currentConv.address, text, uri) },
                                 onTogglePause = {
                                     mainVm.toggleConversationPaused(
-                                        selectedConv!!.threadId,
-                                        !selectedConv!!.autoReplyPaused
+                                        currentConv.threadId,
+                                        !currentConv.autoReplyPaused
                                     )
                                 },
                                 onToggleLampLock = { mainVm.toggleLampLock() },
-                                onLampColorPicked = { mainVm.setConversationLampColor(selectedConv!!.threadId, it) },
-                                onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(selectedConv!!.threadId, it) },
+                                onLampColorPicked = { mainVm.setConversationLampColor(currentConv.threadId, it) },
+                                onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(currentConv.threadId, it) },
                                 onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
                                 onSnapBack = { app.feedback.hapticSnap() }
                             )

@@ -90,7 +90,7 @@ fun AppSettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Auto-reply master control
+
             SectionHeading("Auto-reply", TablerIcons.Stars)
             ToggleRow(
                 title = "Master auto-reply switch",

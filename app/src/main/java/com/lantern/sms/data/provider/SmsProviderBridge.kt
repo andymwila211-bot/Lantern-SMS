@@ -25,7 +25,7 @@ class SmsProviderBridge(private val context: Context) {
         return runCatching {
             Telephony.Threads.getOrCreateThreadId(context, address)
         }.getOrElse {
-            kotlin.math.abs(address.hashCode().toLong()) + 100_000L
+            (address.hashCode().toLong() and 0x7FFF_FFFFL) + 100_000L
         }
     }
 
@@ -35,6 +35,7 @@ class SmsProviderBridge(private val context: Context) {
         timestampMs: Long,
         read: Boolean = false
     ): Long? {
+        if (address.isBlank()) return null
         return runCatching {
             val values = ContentValues().apply {
                 put(Telephony.Sms.ADDRESS, address)
@@ -55,6 +56,7 @@ class SmsProviderBridge(private val context: Context) {
         timestampMs: Long,
         type: Int = Telephony.Sms.MESSAGE_TYPE_SENT
     ): Long? {
+        if (address.isBlank()) return null
         return runCatching {
             val values = ContentValues().apply {
                 put(Telephony.Sms.ADDRESS, address)
@@ -84,33 +86,29 @@ class SmsProviderBridge(private val context: Context) {
         }
     }
 
-    /**
-     * Sends single or multipart SMS through SmsManager with PendingIntents tracking
-     * both SENT and DELIVERED status for every part.
-     */
     fun sendSms(address: String, body: String, localMessageId: Long) {
+        require(address.isNotBlank()) { "Recipient address must not be blank" }
+        require(body.isNotEmpty()) { "Message body must not be empty" }
+
         val manager = smsManager()
         val parts = manager.divideMessage(body)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val baseId = (localMessageId and 0x000F_FFFFL).toInt()
 
         if (parts.size <= 1) {
-            val sentIntent = PendingIntent.getBroadcast(
-                context,
-                (localMessageId.toInt() * 31) + 1,
-                Intent(context, SmsStatusReceiver::class.java).apply {
-                    action = SmsStatusReceiver.ACTION_SMS_SENT
-                    putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
-                },
-                flags
+            val sentIntent = statusPendingIntent(
+                requestCode = (baseId shl 1) or 1,
+                action = SmsStatusReceiver.ACTION_SMS_SENT,
+                localMessageId = localMessageId,
+                isLastPart = true,
+                flags = flags
             )
-            val deliveredIntent = PendingIntent.getBroadcast(
-                context,
-                (localMessageId.toInt() * 31) + 2,
-                Intent(context, SmsStatusReceiver::class.java).apply {
-                    action = SmsStatusReceiver.ACTION_SMS_DELIVERED
-                    putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
-                },
-                flags
+            val deliveredIntent = statusPendingIntent(
+                requestCode = (baseId shl 1),
+                action = SmsStatusReceiver.ACTION_SMS_DELIVERED,
+                localMessageId = localMessageId,
+                isLastPart = true,
+                flags = flags
             )
             manager.sendTextMessage(address, null, body, sentIntent, deliveredIntent)
         } else {
@@ -118,32 +116,42 @@ class SmsProviderBridge(private val context: Context) {
             val deliveredIntents = ArrayList<PendingIntent>(parts.size)
             for (idx in parts.indices) {
                 val isLast = idx == parts.lastIndex
+                val partCode = (baseId * 1024) + (idx and 0x1FF)
                 sentIntents.add(
-                    PendingIntent.getBroadcast(
-                        context,
-                        (localMessageId.toInt() * 100) + idx + 1,
-                        Intent(context, SmsStatusReceiver::class.java).apply {
-                            action = SmsStatusReceiver.ACTION_SMS_SENT
-                            putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
-                            putExtra(SmsStatusReceiver.EXTRA_IS_LAST_PART, isLast)
-                        },
-                        flags
+                    statusPendingIntent(
+                        requestCode = partCode,
+                        action = SmsStatusReceiver.ACTION_SMS_SENT,
+                        localMessageId = localMessageId,
+                        isLastPart = isLast,
+                        flags = flags
                     )
                 )
                 deliveredIntents.add(
-                    PendingIntent.getBroadcast(
-                        context,
-                        (localMessageId.toInt() * 100) + 50 + idx + 1,
-                        Intent(context, SmsStatusReceiver::class.java).apply {
-                            action = SmsStatusReceiver.ACTION_SMS_DELIVERED
-                            putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
-                            putExtra(SmsStatusReceiver.EXTRA_IS_LAST_PART, isLast)
-                        },
-                        flags
+                    statusPendingIntent(
+                        requestCode = partCode + 512,
+                        action = SmsStatusReceiver.ACTION_SMS_DELIVERED,
+                        localMessageId = localMessageId,
+                        isLastPart = isLast,
+                        flags = flags
                     )
                 )
             }
             manager.sendMultipartTextMessage(address, null, parts, sentIntents, deliveredIntents)
         }
+    }
+
+    private fun statusPendingIntent(
+        requestCode: Int,
+        action: String,
+        localMessageId: Long,
+        isLastPart: Boolean,
+        flags: Int
+    ): PendingIntent {
+        val intent = Intent(context, SmsStatusReceiver::class.java).apply {
+            this.action = action
+            putExtra(SmsStatusReceiver.EXTRA_LOCAL_MSG_ID, localMessageId)
+            putExtra(SmsStatusReceiver.EXTRA_IS_LAST_PART, isLastPart)
+        }
+        return PendingIntent.getBroadcast(context, requestCode, intent, flags)
     }
 }

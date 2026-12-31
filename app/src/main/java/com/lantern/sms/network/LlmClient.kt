@@ -14,15 +14,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/**
- * HTTPS OpenAI-compatible chat completions client with:
- * - Encrypted API key lookup (never logged)
- * - Custom extra headers per profile
- * - 1 retry with exponential backoff on transient failure / 429 / 5xx
- * - Optional fallback profile execution
- * - Gemini `gemini-4-carbon` high thinking support (`reasoning_effort: "high"`, omitting `max_tokens`)
- * - Function-calling / tool-calling with strict JSON fallback support
- */
 class LlmClient(private val securePrefs: SecurePreferences) {
 
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
@@ -154,7 +145,7 @@ class LlmClient(private val securePrefs: SecurePreferences) {
 
             val isGemini4 = model.startsWith("gemini-4") || model == "gemini-helium"
             if (highThinking && model == "gemini-4-carbon") {
-                // High thinking mode on gemini-4-carbon: set HIGH and omit max_tokens.
+
                 put("reasoning_effort", "high")
             } else {
                 if (!isGemini4) {

@@ -42,10 +42,6 @@ import compose.icons.tablericons.Paperclip
 import compose.icons.tablericons.Send
 import dev.chrisbanes.haze.HazeState
 
-/**
- * Floating frosted-glass bottom composer powered by Haze backdrop blur and Tabler stroke icons.
- * Brightens smoothly along a specular amber hairline as the owner types.
- */
 @Composable
 fun LanternComposer(
     text: String,

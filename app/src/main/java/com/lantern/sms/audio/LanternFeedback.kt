@@ -12,11 +12,6 @@ import com.lantern.sms.R
 import com.lantern.sms.data.local.AppPreferences
 import com.lantern.sms.diagnostics.CrashReporter
 
-/**
- * SoundPool + VibrationEffect tactile feedback engine using tiny (<25 KB) real PCM WAV files.
- * Respects system silent/vibrate modes, DND, and owner mute/volume settings.
- * Hardened so missing audio/vibrator services or WAV decode errors never crash launch.
- */
 class LanternFeedback(
     private val context: Context,
     private val preferences: AppPreferences

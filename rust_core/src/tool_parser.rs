@@ -1,7 +1,3 @@
-//! Strict tool-call parser and provenance guard for the in-app personal assistant.
-//! Only the 8 explicitly permitted tools may ever be returned, and only when the call
-//! originated from an explicit owner command inside the assistant screen.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -25,7 +21,6 @@ pub struct ValidatedToolCall {
     pub reason: String,
 }
 
-/// Validates a tool name and enforces the owner-origin provenance rule and confirmation matrix.
 pub fn validate_tool_call(
     tool_name: &str,
     arguments: Value,
@@ -77,11 +72,6 @@ pub fn validate_tool_call(
     }
 }
 
-/// Parses a fallback JSON reply from models that lack native tool/function calling.
-/// Accepts either:
-/// - `{"tool_call": {"name": "...", "arguments": {...}}, "message": "..."}`
-/// - `{"tool": "...", "arguments": {...}}`
-/// - plain text (returned with `tool_call: null`)
 pub fn parse_fallback_assistant_json(
     raw_content: &str,
     origin_is_owner_command: bool,
@@ -138,7 +128,7 @@ fn extract_json_object(input: &str) -> Option<&str> {
     if input.starts_with('{') && input.ends_with('}') {
         return Some(input);
     }
-    // Handle fenced ```json ... ``` blocks returned by fallback providers.
+
     if let Some(start) = input.find("```json") {
         let rest = &input[start + 7..];
         if let Some(end) = rest.find("```") {

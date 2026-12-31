@@ -19,10 +19,6 @@ import android.widget.Toast
 import com.lantern.sms.MainActivity
 import java.io.File
 
-/**
- * Standalone `:crash` process activity using pure Android Views (zero Compose/Room/SQLCipher/Rust deps)
- * so it ALWAYS renders even when the main process fails during Application.onCreate().
- */
 class CrashReportActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +81,7 @@ class CrashReportActivity : Activity() {
         root.addView(buttonRow)
 
         val resetBtn = styledButton("Reset security cache & restart", "#FF332222", "#FFFFC9C2") {
-            // Only clears potentially corrupted Android Keystore EncryptedSharedPreferences metadata.
+
             runCatching { File(filesDir.parent, "shared_prefs/lantern_secure_store.xml").delete() }
             CrashReporter.clearLastCrash(this)
             Toast.makeText(this, "Security cache cleared — restarting…", Toast.LENGTH_SHORT).show()

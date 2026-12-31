@@ -13,11 +13,6 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.system.exitProcess
 
-/**
- * Global uncaught exception handler and non-fatal startup warning recorder.
- * Never swallows errors silently: persists the full report to plain internal storage
- * and immediately launches the standalone `:crash` diagnostic activity.
- */
 object CrashReporter {
     private const val TAG = "LanternCrash"
     private const val CRASH_FILE = "last_crash.txt"
@@ -97,7 +92,7 @@ object CrashReporter {
             }.isSuccess
 
             if (launched) {
-                // Give Android a brief beat to dispatch the `:crash` activity intent before exiting.
+
                 runCatching { Thread.sleep(250L) }
                 android.os.Process.killProcess(android.os.Process.myPid())
                 exitProcess(10)
@@ -217,8 +212,10 @@ object CrashReporter {
     private fun rootCause(t: Throwable): Throwable {
         var cur = t
         var depth = 0
-        while (cur.cause != null && cur.cause !== cur && depth < 12) {
-            cur = cur.cause!!
+        while (depth < 12) {
+            val next = cur.cause
+            if (next == null || next === cur) break
+            cur = next
             depth++
         }
         return cur

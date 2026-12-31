@@ -24,10 +24,6 @@ class MmsManager(private val context: Context) {
 
     private fun pduCacheDir(): File = File(context.cacheDir, "mms").apply { mkdirs() }
 
-    /**
-     * Builds an `m-send-req` PDU with downscaled photo/attachment, exposes it via FileProvider,
-     * and dispatches it through the system MMS API (`SmsManager.sendMultimediaMessage`).
-     */
     fun sendMms(
         recipients: List<String>,
         text: String?,
@@ -50,7 +46,7 @@ class MmsManager(private val context: Context) {
                     ).absolutePath
                 }
             } else {
-                // Non-image attachments capped at 260 KB for carrier limits
+
                 val raw = context.contentResolver.openInputStream(attachmentUri)?.use { it.readBytes() }
                 if (raw != null && raw.size <= 260_000) {
                     attachmentBytes = raw
@@ -76,7 +72,6 @@ class MmsManager(private val context: Context) {
             pduFile
         )
 
-        // Grant read permission to system MMS service
         context.grantUriPermission(
             "com.android.mms.service",
             contentUri,
@@ -104,9 +99,6 @@ class MmsManager(private val context: Context) {
         savedLocalPath
     }
 
-    /**
-     * Initiates real carrier MMS download through `SmsManager.downloadMultimediaMessage`.
-     */
     fun downloadMms(notification: MmsPduCodec.ParsedNotification) {
         val targetFile = File(pduCacheDir(), "dl_${System.currentTimeMillis()}.pdu")
         val contentUri = FileProvider.getUriForFile(

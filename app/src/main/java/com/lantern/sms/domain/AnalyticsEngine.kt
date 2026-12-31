@@ -47,10 +47,6 @@ data class AnalyticsSnapshot(
     val computedInRust: Boolean = false
 )
 
-/**
- * On-device ML / statistical messaging analytics and TF-IDF search facade.
- * Delegates computation to the Rust `lantern_core` engine via JNI.
- */
 object AnalyticsEngine {
 
     fun serializeMessagesForRust(
@@ -115,11 +111,11 @@ object AnalyticsEngine {
             val hourly = List(24) { idx -> hourlyArr?.optInt(idx, 0) ?: 0 }
 
             val kwArr = root.optJSONArray("top_keywords")
-            val keywords = List(kwArr?.length() ?: 0) { idx -> kwArr!!.optString(idx) }
+            val keywords = if (kwArr == null) emptyList() else List(kwArr.length()) { idx -> kwArr.optString(idx) }
 
             val ciArr = root.optJSONArray("contact_insights")
-            val insights = List(ciArr?.length() ?: 0) { idx ->
-                val o = ciArr!!.getJSONObject(idx)
+            val insights = if (ciArr == null) emptyList() else (0 until ciArr.length()).mapNotNull { idx ->
+                val o = ciArr.optJSONObject(idx) ?: return@mapNotNull null
                 ContactAnalyticsItem(
                     address = o.optString("address"),
                     displayName = o.optString("display_name"),
@@ -136,7 +132,7 @@ object AnalyticsEngine {
             }
 
             val recArr = root.optJSONArray("actionable_recommendations")
-            val recs = List(recArr?.length() ?: 0) { idx -> recArr!!.optString(idx) }
+            val recs = if (recArr == null) emptyList() else List(recArr.length()) { idx -> recArr.optString(idx) }
 
             AnalyticsSnapshot(
                 totalMessages = root.optInt("total_messages"),
@@ -157,7 +153,6 @@ object AnalyticsEngine {
         }.getOrDefault(AnalyticsSnapshot(computedInRust = LanternNative.isRustActive))
     }
 
-    // Host-JVM fallback implementations mirroring rust_core/src/analytics.rs
     internal fun urgencyFallback(text: String): Float {
         if (text.isBlank()) return 0f
         val lower = text.lowercase()

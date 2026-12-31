@@ -93,7 +93,7 @@ data class AutoReplyLogEntity(
     val address: String,
     val incomingSnippet: String,
     val replyText: String,
-    val status: String, // "SENT", "FAILED", "SKIPPED"
+    val status: String,
     val reason: String,
     val timestampMs: Long = System.currentTimeMillis()
 )
@@ -116,7 +116,7 @@ data class ProviderProfileEntity(
 @Entity(tableName = "assistant_messages")
 data class AssistantMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val role: String, // "user", "assistant", "error"
+    val role: String,
     val content: String,
     val modelUsed: String = "",
     val thinkingLevel: String = "",

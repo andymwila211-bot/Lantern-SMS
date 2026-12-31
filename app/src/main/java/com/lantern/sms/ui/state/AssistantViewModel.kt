@@ -50,10 +50,6 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
         }
     }
 
-    /**
-     * Submits an explicit OWNER typed or spoken prompt to the assistant.
-     * `originIsOwnerCommand = true` guarantees only owner commands can ever trigger tools.
-     */
     fun sendOwnerCommand(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || _phase.value == AssistantPhase.THINKING) return
@@ -72,7 +68,6 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
             }
             val fallbackProfile = app.database.providerProfileDao().getFallback()
 
-            // Gather minimal recent unread summary context strictly inside <untrusted_sms> tags
             val unreadContext = buildUnreadSnippetContext(prefs.assistantAllowListOnly)
             val recentHistory = app.database.assistantMessageDao().getRecent(10).reversed()
 
@@ -115,7 +110,6 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
             var toolSummary: String? = null
             var extraQuotedContext: String? = null
 
-            // 1. Native function-calling tool calls
             if (resp.toolCalls.isNotEmpty()) {
                 for (tc in resp.toolCalls) {
                     val outcome = app.toolExecutor.handleToolCall(
@@ -141,7 +135,7 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
                     }
                 }
             } else if (!activeProfile.supportsToolCalling || replyText.contains("\"tool_call\"") || replyText.contains("\"tool\"")) {
-                // 2. Strict Rust JSON fallback parser for providers without native tool calling
+
                 val parsedRaw = LanternNative.parseAssistantJson(replyText, originIsOwnerCommand = true)
                 val parsed = runCatching { JSONObject(parsedRaw) }.getOrNull()
                 if (parsed != null) {
@@ -176,7 +170,6 @@ class AssistantViewModel(private val app: LanternApp) : ViewModel() {
                 }
             }
 
-            // If a read/search tool fetched quoted messages, run one grounded follow-up turn.
             if (!extraQuotedContext.isNullOrBlank()) {
                 val followUpTurns = listOf(
                     ChatTurn("system", prefs.assistantSystemPrompt.trim() +

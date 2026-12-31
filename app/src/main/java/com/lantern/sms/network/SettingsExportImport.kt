@@ -5,10 +5,6 @@ import com.lantern.sms.data.local.ProviderProfileEntity
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Exports and imports AI configuration & provider profiles as JSON.
- * API keys are strictly NEVER included in exported JSON.
- */
 object SettingsExportImport {
 
     fun exportToJson(

@@ -15,7 +15,6 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (messages.isNullOrEmpty()) return
 
-        // Concatenate multipart SMS bodies sharing the same sender.
         val grouped = LinkedHashMap<String, Pair<StringBuilder, Long>>()
         for (sms in messages) {
             val sender = sms.originatingAddress?.trim().orEmpty()

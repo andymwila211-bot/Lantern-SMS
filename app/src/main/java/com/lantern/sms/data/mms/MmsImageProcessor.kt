@@ -8,10 +8,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
-/**
- * Memory-safe image downscaler tuned for 2 GB RAM devices (SM-T295).
- * Never decodes full-resolution camera images into heap memory.
- */
 object MmsImageProcessor {
     private const val MAX_SEND_EDGE_PX = 960
     private const val MAX_SEND_BYTES = 260_000

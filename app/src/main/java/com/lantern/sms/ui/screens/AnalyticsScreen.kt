@@ -39,10 +39,6 @@ import androidx.compose.ui.unit.dp
 import com.lantern.sms.domain.AnalyticsSnapshot
 import com.lantern.sms.ui.theme.LocalLanternPalette
 
-/**
- * On-device ML & statistical messaging analytics powered by Rust (`lantern_core`).
- * Zero network calls, zero third-party telemetry.
- */
 @Composable
 fun AnalyticsScreen(
     snapshot: AnalyticsSnapshot,
@@ -125,7 +121,6 @@ fun AnalyticsScreen(
                 }
             }
 
-            // Hourly activity histogram
             item {
                 Column(
                     modifier = Modifier

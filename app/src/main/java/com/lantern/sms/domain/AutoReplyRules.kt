@@ -9,16 +9,7 @@ data class AutoReplyEligibility(
 )
 
 object AutoReplyRules {
-    /**
-     * Checks whether a conversation is eligible for an automated reply right now.
-     * Strictly enforces:
-     * - global master switch ON
-     * - non-short-code / non-alphanumeric sender
-     * - sender on allow-list AND enabled
-     * - conversation not paused
-     * - still has an unanswered incoming message
-     * - not already auto-replied inside the current delay window
-     */
+
     fun evaluateEligibility(
         masterEnabled: Boolean,
         address: String,
@@ -58,7 +49,6 @@ object AutoReplyRules {
         return AutoReplyEligibility(true, "Eligible for auto-reply.")
     }
 
-    /** Returns true if a number matches an enabled allow-list entry (used for lantern shelf grouping). */
     fun isAllowListed(address: String, allowList: List<AllowListEntity>): Boolean {
         if (PhoneNormalizer.isShortCodeOrAlpha(address)) return false
         return allowList.any { it.enabled && PhoneNormalizer.matches(it.normalizedNumber, address) }

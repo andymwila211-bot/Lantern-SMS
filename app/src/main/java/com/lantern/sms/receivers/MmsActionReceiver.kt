@@ -51,8 +51,8 @@ class MmsActionReceiver : BroadcastReceiver() {
                                 ?: fallbackFrom.ifBlank { "Unknown" }
 
                             val text = parsed.parts
-                                .filter { it.text != null }
-                                .joinToString(" ") { it.text!!.trim() }
+                                .mapNotNull { it.text?.trim() }
+                                .joinToString(" ")
                                 .trim()
 
                             val mediaPart = parsed.parts.firstOrNull {

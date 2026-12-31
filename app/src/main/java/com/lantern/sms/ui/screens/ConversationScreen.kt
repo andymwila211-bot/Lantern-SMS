@@ -97,7 +97,9 @@ fun ConversationScreen(
     var sceneWidth by remember { mutableStateOf(600f) }
     var lampOffsetFromCenter by remember { mutableStateOf(Offset(0f, 120f)) }
 
-    val now = System.currentTimeMillis()
+    val now = remember(conversation.lastTimestampMs, conversation.unansweredSinceMs, conversation.lastAiFlickerMs) {
+        System.currentTimeMillis()
+    }
     val recentAiFlicker = (now - conversation.lastAiFlickerMs) in 0L..8_000L
     val baseArgb = conversation.customLampColor ?: LanternNative.hashLampColor(conversation.displayName)
     val lampColor = if (recentAiFlicker) palette.aiGlassEdge else Color(baseArgb)
@@ -106,8 +108,10 @@ fun ConversationScreen(
         (now - conversation.unansweredSinceMs).coerceAtLeast(0L)
     } else 0L
     val delayMs = settings.autoReplyDelayMinutes.coerceAtLeast(1) * 60_000L
-    val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
-    val cobwebs = if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+    val flame = remember(unansweredMs, delayMs) { LanternNative.neglectFlame(unansweredMs, delayMs) }
+    val cobwebs = remember(settings.cobwebsEnabled, unansweredMs, delayMs) {
+        if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+    }
 
     val localLampCenter = Offset(sceneWidth * 0.5f + lampOffsetFromCenter.x, lampOffsetFromCenter.y)
     val rootLampCenter = Offset(
@@ -171,7 +175,6 @@ fun ConversationScreen(
                 onLampCenterChanged = { lampOffsetFromCenter = it }
             )
 
-            // Quiet frosted inline contact controls chip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

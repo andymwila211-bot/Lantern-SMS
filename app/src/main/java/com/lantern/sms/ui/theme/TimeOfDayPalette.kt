@@ -116,7 +116,7 @@ object TimeOfDayPalette {
         } else null
 
         if (useLight) {
-            // Dawn-lit scene keeping identical physical structure
+
             return LanternPalette(
                 isLight = true,
                 highContrast = false,
@@ -148,9 +148,9 @@ object TimeOfDayPalette {
         val ambientTint = if (lockNightScene) {
             Color(0x00000000)
         } else when (hour) {
-            in 5..8 -> Color(0x1EE6A88A)   // faint dawn warmth
-            in 17..20 -> Color(0x24C47C4A) // soft dusk glow
-            else -> Color(0x0A10141E)      // deep night
+            in 5..8 -> Color(0x1EE6A88A)
+            in 17..20 -> Color(0x24C47C4A)
+            else -> Color(0x0A10141E)
         }
 
         val bg = if (lockNightScene) {

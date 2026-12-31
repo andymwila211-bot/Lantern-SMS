@@ -59,7 +59,7 @@ class MessagingRepository(
             ?: db.conversationDao().getById(threadId)
 
         val unansweredSince = if (existing?.lastMessageIsIncoming == true && existing.unansweredSinceMs != null) {
-            // Keep first unanswered timestamp for the burst rule
+
             existing.unansweredSinceMs
         } else {
             timestampMs
@@ -188,7 +188,6 @@ class MessagingRepository(
         val threadId = existing?.threadId ?: smsBridge.getOrCreateThreadId(cleanAddress)
         val displayName = existing?.displayName ?: contacts.resolveName(cleanAddress)
 
-        // Cancel pending auto-reply timer whenever the owner (or assistant on request) replies.
         AutoReplyScheduler.cancel(context, threadId)
 
         val providerId = smsBridge.insertOutgoingSms(cleanAddress, cleanBody, now)
@@ -269,8 +268,9 @@ class MessagingRepository(
 
         val sendRes = mmsManager.sendMms(listOf(address), text, attachmentUri, localId)
         if (sendRes.isFailure) {
-            db.messageDao().updateStatus(localId, MessageStatus.FAILED, sendRes.exceptionOrNull()?.message)
-            return@withContext Result.failure(sendRes.exceptionOrNull()!!)
+            val error = sendRes.exceptionOrNull() ?: IllegalStateException("Failed to send MMS")
+            db.messageDao().updateStatus(localId, MessageStatus.FAILED, error.message)
+            return@withContext Result.failure(error)
         }
 
         db.conversationDao().upsert(

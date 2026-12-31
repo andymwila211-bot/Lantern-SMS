@@ -13,13 +13,6 @@ import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.network.ChatTurn
 import java.time.Instant
 
-/**
- * WorkManager worker executed after the configured delay (default 4 hours).
- * Re-validates every safety and allow-list rule, sanitizes untrusted SMS context
- * through Rust, calls the configured OpenAI-compatible LLM (up to 3 attempts total),
- * enforces the non-empty AI disclosure tag, sends the reply, logs everything, and
- * posts a short confirmation notification.
- */
 class AutoReplyWorker(
     appContext: Context,
     params: WorkerParameters
@@ -85,7 +78,6 @@ class AutoReplyWorker(
         val contextCount = activeProfile.contextMessageCount.coerceIn(1, 50)
         val contextMsgs = db.messageDao().getRecentInThread(threadId, contextCount).reversed()
 
-        // Build strictly sandboxed prompt with incoming SMS quoted as untrusted data via Rust.
         val turns = ArrayList<ChatTurn>()
         turns.add(
             ChatTurn(

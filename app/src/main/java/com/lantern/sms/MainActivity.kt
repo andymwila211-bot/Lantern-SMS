@@ -55,10 +55,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Ensure handler is active even if Android restored this activity directly.
         CrashReporter.install(this)
 
-        // If Application.onCreate failed, show the readable diagnostic report instead of crashing.
         app.startupFailure?.let { failure ->
             CrashReporter.showFatalError(this, failure)
             finish()
@@ -88,8 +86,6 @@ class MainActivity : FragmentActivity() {
             )
         }
 
-        // Defer system role / permission dialogs until after the first UI frame draws so
-        // launch never stalls or crashes before the user sees the app.
         window.decorView.post {
             if (isFinishing || isDestroyed) return@post
             if (!isDefaultSmsState.value) {

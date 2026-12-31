@@ -9,15 +9,6 @@ import com.lantern.sms.diagnostics.CrashReporter
 import java.io.File
 import java.security.SecureRandom
 
-/**
- * Hardware/Keystore-backed encrypted storage for API keys, custom request headers,
- * and the SQLCipher database passphrase. Nothing stored here is ever logged or exported.
- *
- * Hardened against common Android Keystore / Samsung Android 11 startup failures:
- * retries once after resetting corrupt encrypted preference metadata, and if the device
- * Keystore itself is unusable, falls back to app-private SharedPreferences while
- * recording a visible warning in diagnostics instead of crashing silently on launch.
- */
 class SecurePreferences(context: Context) {
     private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences = createPrefsSafely(appContext)

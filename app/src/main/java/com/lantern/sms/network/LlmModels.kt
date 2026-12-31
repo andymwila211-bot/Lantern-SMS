@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class ChatTurn(
-    val role: String, // "system", "user", "assistant", "tool"
+    val role: String,
     val content: String,
     val toolCallId: String? = null
 )
@@ -54,7 +54,6 @@ object LlmValidation {
         return null
     }
 
-    /** Exact 8 OpenAI-compatible function tool declarations permitted for the in-app assistant. */
     fun buildAssistantToolsJson(): JSONArray {
         val arr = JSONArray()
         arr.put(

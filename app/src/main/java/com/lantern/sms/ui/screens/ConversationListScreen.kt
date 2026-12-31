@@ -113,7 +113,7 @@ fun ConversationListScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Editorial top header with circular glass controls
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -203,7 +203,6 @@ fun ConversationListScreen(
 
             topBanner()
 
-            // Frosted glass search bar
             if (conversations.isNotEmpty()) {
                 GlassSurface(
                     modifier = Modifier
@@ -433,7 +432,9 @@ private fun ConversationRowCard(
     onClick: () -> Unit
 ) {
     val palette = LocalLanternPalette.current
-    val now = System.currentTimeMillis()
+    val now = remember(conv.lastTimestampMs, conv.unansweredSinceMs, conv.lastAiFlickerMs) {
+        System.currentTimeMillis()
+    }
     val recentAiFlicker = (now - conv.lastAiFlickerMs) in 0L..8_000L
     val baseColor = if (recentAiFlicker) palette.aiGlassEdge
     else Color(conv.customLampColor ?: LanternNative.hashLampColor(conv.displayName))
@@ -442,8 +443,10 @@ private fun ConversationRowCard(
         (now - conv.unansweredSinceMs).coerceAtLeast(0L)
     } else 0L
     val delayMs = settings.autoReplyDelayMinutes.coerceAtLeast(1) * 60_000L
-    val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
-    val cobwebs = if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+    val flame = remember(unansweredMs, delayMs) { LanternNative.neglectFlame(unansweredMs, delayMs) }
+    val cobwebs = remember(settings.cobwebsEnabled, unansweredMs, delayMs) {
+        if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
+    }
 
     val dateText = remember(conv.lastTimestampMs) {
         SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()).format(Date(conv.lastTimestampMs))
@@ -487,7 +490,7 @@ private fun ConversationRowCard(
                 .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Dual-rim glowing glass avatar orb
+
             Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
                 Canvas(modifier = Modifier.size(46.dp)) {
                     val alpha = if (isAllowListed || isSelected) 0.96f * flame else 0.62f * flame

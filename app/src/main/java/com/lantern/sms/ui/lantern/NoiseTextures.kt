@@ -6,34 +6,31 @@ import android.graphics.Color
 import android.graphics.Shader
 import kotlin.random.Random
 
-/**
- * Generates and caches tiny tileable noise textures once at first use.
- * Used by both the background paper grain and frosted-glass message bubbles
- * so zero per-frame blur or texture generation happens during dragging.
- */
 object NoiseTextures {
     @Volatile
-    private var paperBitmap: Bitmap? = null
+    private var cachedPaperShader: BitmapShader? = null
 
     @Volatile
-    private var glassBitmap: Bitmap? = null
+    private var cachedGlassShader: BitmapShader? = null
 
     fun paperShader(): BitmapShader {
-        val bmp = paperBitmap ?: synchronized(this) {
-            paperBitmap ?: createNoiseBitmap(size = 96, alphaMax = 14, seed = 4109).also {
-                paperBitmap = it
-            }
+        return cachedPaperShader ?: synchronized(this) {
+            cachedPaperShader ?: BitmapShader(
+                createNoiseBitmap(size = 96, alphaMax = 14, seed = 4109),
+                Shader.TileMode.REPEAT,
+                Shader.TileMode.REPEAT
+            ).also { cachedPaperShader = it }
         }
-        return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }
 
     fun frostedGlassShader(): BitmapShader {
-        val bmp = glassBitmap ?: synchronized(this) {
-            glassBitmap ?: createNoiseBitmap(size = 64, alphaMax = 24, seed = 8821).also {
-                glassBitmap = it
-            }
+        return cachedGlassShader ?: synchronized(this) {
+            cachedGlassShader ?: BitmapShader(
+                createNoiseBitmap(size = 64, alphaMax = 24, seed = 8821),
+                Shader.TileMode.REPEAT,
+                Shader.TileMode.REPEAT
+            ).also { cachedGlassShader = it }
         }
-        return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }
 
     private fun createNoiseBitmap(size: Int, alphaMax: Int, seed: Int): Bitmap {

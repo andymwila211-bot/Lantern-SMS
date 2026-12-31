@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -52,16 +53,6 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/**
- * The Hanging Lamp Header — replaces any flat top app bar.
- * Features:
- * - Thin tether from ceiling with visible mechanical latch
- * - Single tap on tether toggles lock/unlock (locked springs back; unlocked stays where dropped)
- * - Double tap on lamp detaches it; dragging anywhere relights every visible bubble live
- * - Critically damped spring physics inheriting pointer velocity
- * - Bright filament core with contact initial set into the glass orb
- * - Optional cobweb overlay when conversation is neglected
- */
 @Composable
 fun HangingLampHeader(
     title: String,
@@ -103,7 +94,7 @@ fun HangingLampHeader(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
-        // Optional subtle back button on compact single-pane view
+
         if (showBackButton && onBack != null) {
             GlassIconButton(
                 icon = TablerIcons.ArrowLeft,
@@ -117,7 +108,6 @@ fun HangingLampHeader(
             )
         }
 
-        // Optional pause/resume auto-reply action for this thread
         if (isPaused != null && onTogglePause != null) {
             GlassIconButton(
                 icon = if (isPaused) TablerIcons.PlayerPlay else TablerIcons.PlayerPause,
@@ -137,7 +127,7 @@ fun HangingLampHeader(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Tether + latch (tap to toggle lock)
+
             Box(
                 modifier = Modifier
                     .width(56.dp)
@@ -152,7 +142,7 @@ fun HangingLampHeader(
                 Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
                     val cx = size.width / 2f
                     val endX = cx + lampOffset.value.x * 0.25f
-                    // Thin brass tether line
+
                     drawLine(
                         color = palette.lampAmber.copy(alpha = if (isLocked) 0.72f else 0.35f),
                         start = Offset(cx, 0f),
@@ -160,7 +150,7 @@ fun HangingLampHeader(
                         strokeWidth = if (isLocked) 2.2f else 1.2f,
                         cap = StrokeCap.Round
                     )
-                    // Visible small mechanical latch indicator
+
                     drawCircle(
                         color = if (isLocked) palette.lampAmber else palette.textSecondary.copy(alpha = 0.45f),
                         radius = if (isLocked) 4.5f else 3.2f,
@@ -177,7 +167,6 @@ fun HangingLampHeader(
                 }
             }
 
-            // Draggable Glowing Orb
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lampOffset.value.x.roundToInt(), lampOffset.value.y.roundToInt()) }
@@ -244,35 +233,37 @@ fun HangingLampHeader(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(64.dp)) {
-                    val c = center
-                    val f = flameIntensity.coerceIn(0.25f, 1.2f)
-                    // Outer soft halo
-                    if (!palette.highContrast) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
+                Spacer(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .drawWithCache {
+                            val c = center
+                            val f = flameIntensity.coerceIn(0.25f, 1.2f)
+                            val haloRadius = size.minDimension * 0.5f
+                            val orbRadius = size.minDimension * 0.36f
+                            val haloBrush = Brush.radialGradient(
                                 0.0f to lampColor.copy(alpha = 0.55f * f),
                                 0.55f to lampColor.copy(alpha = 0.16f * f),
                                 1.0f to Color.Transparent,
                                 center = c,
-                                radius = size.minDimension * 0.5f
-                            ),
-                            radius = size.minDimension * 0.5f
-                        )
-                    }
-                    // Glass orb body
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to palette.lampCore.copy(alpha = 0.96f * f.coerceAtLeast(0.55f)),
-                            0.48f to lampColor.copy(alpha = 0.92f * f.coerceAtLeast(0.5f)),
-                            0.90f to lampColor.copy(alpha = 0.68f),
-                            1.0f to Color(0xFF1E1A15).copy(alpha = 0.45f),
-                            center = Offset(c.x - 4f, c.y - 5f),
-                            radius = size.minDimension * 0.36f
-                        ),
-                        radius = size.minDimension * 0.36f
-                    )
-                }
+                                radius = haloRadius
+                            )
+                            val orbBrush = Brush.radialGradient(
+                                0.0f to palette.lampCore.copy(alpha = 0.96f * f.coerceAtLeast(0.55f)),
+                                0.48f to lampColor.copy(alpha = 0.92f * f.coerceAtLeast(0.5f)),
+                                0.90f to lampColor.copy(alpha = 0.68f),
+                                1.0f to Color(0xFF1E1A15).copy(alpha = 0.45f),
+                                center = Offset(c.x - 4f, c.y - 5f),
+                                radius = orbRadius
+                            )
+                            onDrawBehind {
+                                if (!palette.highContrast) {
+                                    drawCircle(brush = haloBrush, radius = haloRadius)
+                                }
+                                drawCircle(brush = orbBrush, radius = orbRadius)
+                            }
+                        }
+                )
 
                 if (cobwebStrands > 0 && !palette.highContrast) {
                     CobwebOverlay(

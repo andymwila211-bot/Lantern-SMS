@@ -107,31 +107,24 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // Premium native Jetpack Compose UI libraries (lean for 2 GB RAM devices)
     implementation("dev.chrisbanes.haze:haze:1.3.1")
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
     implementation("br.com.devsrsouza.compose.icons:tabler-icons:1.1.1")
 
-    // Room + SQLCipher (encrypted database at rest)
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
     implementation("androidx.sqlite:sqlite-ktx:2.4.0")
 
-    // WorkManager (survives process kill and reboot)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
-    // EncryptedSharedPreferences (Android Keystore backed)
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    // Biometric / device credential lock
     implementation("androidx.biometric:biometric:1.1.0")
 
-    // Lightweight HTTPS client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     testImplementation("junit:junit:4.13.2")

@@ -1,5 +1,3 @@
-//! Untrusted SMS sanitization, prompt-injection neutralization, reply capping, and disclosure tagging.
-
 const INJECTION_MARKERS: &[&str] = &[
     "<|system|>",
     "<|assistant|>",
@@ -15,11 +13,6 @@ const INJECTION_MARKERS: &[&str] = &[
     "function_call",
 ];
 
-/// Sanitizes untrusted SMS message text before embedding it inside an LLM prompt as quoted data.
-/// - Strips control characters (except spaces and newlines normalized to spaces).
-/// - Neutralizes common role-switching and tool-injection delimiters.
-/// - Escapes triple quotes and XML-like role tags so message text cannot escape the data envelope.
-/// - Enforces a safe maximum byte/char length.
 pub fn sanitize_untrusted_message(raw: &str, max_chars: usize) -> String {
     let mut cleaned = String::with_capacity(raw.len().min(max_chars));
     let mut prev_space = false;
@@ -32,7 +25,7 @@ pub fn sanitize_untrusted_message(raw: &str, max_chars: usize) -> String {
             }
             continue;
         }
-        // Neutralize zero-width and bidi override characters used in spoofing attacks.
+
         if matches!(
             ch,
             '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
@@ -71,7 +64,6 @@ pub fn sanitize_untrusted_message(raw: &str, max_chars: usize) -> String {
     out
 }
 
-/// Formats an untrusted SMS message inside a strict quoted data envelope for LLM prompts.
 pub fn quote_untrusted_sms(sender_label: &str, body: &str, timestamp_iso: &str) -> String {
     let safe_sender = sanitize_untrusted_message(sender_label, 64);
     let safe_body = sanitize_untrusted_message(body, 600);
@@ -84,8 +76,6 @@ pub fn quote_untrusted_sms(sender_label: &str, body: &str, timestamp_iso: &str) 
     )
 }
 
-/// Caps an AI auto-reply body at `max_chars` (default ~300) cleanly at a word or sentence boundary,
-/// and ALWAYS appends the non-empty AI disclosure tag.
 pub fn finalize_auto_reply(raw_reply: &str, disclosure_tag: &str, max_chars: usize) -> String {
     let mut body = raw_reply
         .trim()
@@ -95,7 +85,6 @@ pub fn finalize_auto_reply(raw_reply: &str, disclosure_tag: &str, max_chars: usi
         .trim()
         .to_string();
 
-    // Collapse multiple spaces
     let mut compact = String::with_capacity(body.len());
     let mut last_ws = false;
     for ch in body.chars() {
@@ -111,7 +100,6 @@ pub fn finalize_auto_reply(raw_reply: &str, disclosure_tag: &str, max_chars: usi
     }
     body = compact.trim().to_string();
 
-    // Never allow empty body to be sent.
     if body.is_empty() {
         return String::new();
     }
@@ -120,7 +108,7 @@ pub fn finalize_auto_reply(raw_reply: &str, disclosure_tag: &str, max_chars: usi
     let char_count = body.chars().count();
     if char_count > safe_limit {
         let truncated: String = body.chars().take(safe_limit).collect();
-        // Prefer cutting at last sentence end or space.
+
         let cut = truncated
             .rfind(|c| c == '.' || c == '!' || c == '?')
             .filter(|&idx| idx > safe_limit / 2)
@@ -140,7 +128,6 @@ pub fn finalize_auto_reply(raw_reply: &str, disclosure_tag: &str, max_chars: usi
         tag
     };
 
-    // Avoid duplicating the tag if the model echoed it.
     if body.contains(effective_tag) {
         body
     } else {

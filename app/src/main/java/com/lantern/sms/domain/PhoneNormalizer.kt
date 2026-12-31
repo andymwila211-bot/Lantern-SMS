@@ -18,7 +18,6 @@ object PhoneNormalizer {
     fun isShortCodeOrAlpha(raw: String): Boolean =
         LanternNative.isShortCodeOrAlpha(raw)
 
-    // Deterministic JVM fallbacks matching rust_core/src/phone.rs exactly
     internal fun isShortCodeOrAlphaFallback(raw: String): Boolean {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return true
