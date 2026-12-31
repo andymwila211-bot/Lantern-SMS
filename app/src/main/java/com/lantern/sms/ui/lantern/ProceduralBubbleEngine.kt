@@ -88,7 +88,7 @@ object ProceduralBubbleEngine {
         }
 
         val main = build(body, 17.5f, if (bold) Typeface.BOLD else Typeface.NORMAL, 255)
-        val meta = build(footer, 12f, Typeface.NORMAL, 220)
+        val meta = build(footer, 12f, Typeface.BOLD, 255)
         val gap = 3f * density
         val textW = max(main.width, meta.width)
         val textH = main.height + gap + meta.height
@@ -444,7 +444,8 @@ object ProceduralBubbleEngine {
                     val open = ProceduralNoise.smoothstep(0.45f, 0.95f, abs(yf - cy - bendY) / hh) * clearOfText
                     val gapSdf = gapW * open - abs(seamDist) - (1f - open) * 1.5f
                     sdf = max(sdf, gapSdf)
-                    splitSide = if (seamDist > 0f) 1f else 0f
+                    val blend = 0.5f + (1f - clearOfText) * 40f
+                    splitSide = ProceduralNoise.smoothstep(-blend, blend, seamDist)
                     splitGap = ProceduralNoise.smoothstep(6.0f, 0f, abs(seamDist)) * clearOfText
                 }
 
