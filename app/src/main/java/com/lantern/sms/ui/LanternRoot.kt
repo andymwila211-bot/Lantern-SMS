@@ -1,5 +1,6 @@
 package com.lantern.sms.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.lantern.sms.ui.skins.screenBackground
 import androidx.compose.foundation.layout.systemBarsPadding
 import android.content.res.Configuration
@@ -278,8 +279,8 @@ fun LanternRoot(
                         }
                     }
 
-                    if (useSplitView) {
-                        Row(modifier = Modifier.fillMaxSize()) {
+                    var composingNew by rememberSaveable { mutableStateOf(false) }
+                    val sideRail: @Composable () -> Unit = {
                             VerticalLampRail(
                                 conversations = conversations,
                                 allowListedSet = allowListedIds,
@@ -291,8 +292,15 @@ fun LanternRoot(
                                 bubbleStyle = settings.bubbleStyle,
                                 onOpenAssistant = { route = LanternRoute.ASSISTANT },
                                 onOpenAnalytics = { route = LanternRoute.ANALYTICS },
-                                onOpenSettings = { route = LanternRoute.SETTINGS }
+                                onOpenSettings = { route = LanternRoute.SETTINGS },
+                                onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
+                                onNewMessage = { composingNew = true }
                             )
+                    }
+
+                    if (useSplitView) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            sideRail()
 
                             if (selectedConv == null) {
                                 ConversationListScreen(
@@ -300,14 +308,11 @@ fun LanternRoot(
                                     allowListedIds = allowListedIds,
                                     selectedThreadId = selectedThreadId,
                                     settings = settings,
-                                    showCompactToolbar = false,
+                                    composingNew = composingNew,
+                                    onComposingNewChange = { composingNew = it },
                                     topBanner = banners,
                                     onSelectConversation = { mainVm.selectConversation(it) },
                                     onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
-                                    onOpenAssistant = { route = LanternRoute.ASSISTANT },
-                                    onOpenAnalytics = { route = LanternRoute.ANALYTICS },
-                                    onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
-                                    onOpenSettings = { route = LanternRoute.SETTINGS },
                                     modifier = Modifier.weight(1f)
                                 )
                             } else {
@@ -316,14 +321,11 @@ fun LanternRoot(
                                     allowListedIds = allowListedIds,
                                     selectedThreadId = selectedThreadId,
                                     settings = settings,
-                                    showCompactToolbar = false,
+                                    composingNew = composingNew,
+                                    onComposingNewChange = { composingNew = it },
                                     topBanner = banners,
                                     onSelectConversation = { mainVm.selectConversation(it) },
                                     onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
-                                    onOpenAssistant = { route = LanternRoute.ASSISTANT },
-                                    onOpenAnalytics = { route = LanternRoute.ANALYTICS },
-                                    onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
-                                    onOpenSettings = { route = LanternRoute.SETTINGS },
                                     modifier = Modifier.weight(0.42f)
                                 )
                                 selectedConv?.let { activeSplitConv ->
@@ -391,20 +393,21 @@ fun LanternRoot(
                                 onLoadOlderMessages = { mainVm.loadOlderMessages() }
                             )
                         } else {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                            sideRail()
                             ConversationListScreen(
                                 conversations = conversations,
                                 allowListedIds = allowListedIds,
                                 selectedThreadId = selectedThreadId,
                                 settings = settings,
-                                showCompactToolbar = true,
+                                composingNew = composingNew,
+                                onComposingNewChange = { composingNew = it },
                                 topBanner = banners,
                                 onSelectConversation = { mainVm.selectConversation(it) },
                                 onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
-                                onOpenAssistant = { route = LanternRoute.ASSISTANT },
-                                onOpenAnalytics = { route = LanternRoute.ANALYTICS },
-                                onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
-                                onOpenSettings = { route = LanternRoute.SETTINGS }
+                                modifier = Modifier.weight(1f)
                             )
+                            }
                         }
                     }
                 }

@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
-import com.lantern.sms.data.local.LampRowMode
 import com.lantern.sms.ui.lantern.BubbleStyle
 import com.lantern.sms.data.local.LayoutMode
 import com.lantern.sms.data.local.ThemeMode
@@ -204,15 +203,6 @@ fun AppSettingsScreen(
                         selected = settings.layoutMode == mode,
                         onClick = { onUpdateSettings { it.copy(layoutMode = mode) } },
                         label = { Text(mode.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) }
-                    )
-                }
-            }
-            if (query.isEmpty() || "lamp row orbs list".contains(query, true)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LampRowMode.values().forEach { mode ->
-                    FilterChip(
-                        selected = settings.lampRowMode == mode,
-                        onClick = { onUpdateSettings { it.copy(lampRowMode = mode) } },
-                        label = { Text(if (mode == LampRowMode.ORBS) "Lamp orbs" else "Plain list") }
                     )
                 }
             }

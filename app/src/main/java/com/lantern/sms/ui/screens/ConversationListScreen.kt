@@ -92,18 +92,14 @@ fun ConversationListScreen(
     allowListedIds: Set<Long>,
     selectedThreadId: Long?,
     settings: AppSettingsState,
-    showCompactToolbar: Boolean,
+    composingNew: Boolean,
+    onComposingNewChange: (Boolean) -> Unit,
     topBanner: @Composable () -> Unit = {},
     onSelectConversation: (Long) -> Unit,
     onStartNewMessage: (String, String) -> Unit,
-    onOpenAssistant: () -> Unit,
-    onOpenAnalytics: () -> Unit,
-    onOpenActivityLog: () -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
-    var showNewSheet by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val hazeState = remember { HazeState() }
 
@@ -165,28 +161,6 @@ fun ConversationListScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (settings.masterAutoReplyEnabled) palette.lampAmber else palette.textSecondary
                         )
-                    }
-                }
-
-                if (showCompactToolbar) {
-                    AssistantMark(onClick = onOpenAssistant)
-                }
-                Box {
-                    var menuOpen by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(TablerIcons.DotsVertical, "More options", tint = palette.textSecondary, modifier = Modifier.size(22.dp))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        val entries = buildList {
-                            add("AI activity log" to onOpenActivityLog)
-                            if (showCompactToolbar) {
-                                add("Analytics" to onOpenAnalytics)
-                                add("Settings" to onOpenSettings)
-                            }
-                        }
-                        entries.forEach { (label, action) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; action() })
-                        }
                     }
                 }
             }
@@ -252,24 +226,6 @@ fun ConversationListScreen(
                 }
             }
 
-            if (showCompactToolbar && settings.lampRowMode == LampRowMode.ORBS && filtered.isNotEmpty()) {
-                GlassSectionHeader(
-                    title = "Quick lamp access",
-                    accent = palette.lampAmber,
-                    icon = TablerIcons.Stars,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
-                )
-                HorizontalLampStrip(
-                    conversations = filtered,
-                    allowListedSet = allowListedIds,
-                    selectedThreadId = selectedThreadId,
-                    delayMinutes = settings.autoReplyDelayMinutes,
-                    cobwebsEnabled = settings.cobwebsEnabled,
-                    onSelectConversation = onSelectConversation,
-                    bubbleStyle = settings.bubbleStyle
-                )
-            }
-
             if (filtered.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -283,7 +239,7 @@ fun ConversationListScreen(
                         description = if (searchQuery.isNotBlank()) {
                             "Try another name, phone number, or keyword."
                         } else {
-                            "Set Lantern as your default SMS app to import existing messages, or tap + to start a conversation."
+                            "Set Lantern as your default SMS app to import existing messages, or tap + on the side to start a conversation."
                         }
                     )
                 }
@@ -292,7 +248,7 @@ fun ConversationListScreen(
                     modifier = Modifier
                         .weight(1f)
                         .hazeSource(state = hazeState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)
                 ) {
                     if (shelf.isNotEmpty()) {
                         item {
@@ -335,28 +291,14 @@ fun ConversationListScreen(
                 }
             }
         }
-
-        ExtendedFloatingActionButton(
-            onClick = { showNewSheet = true },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = palette.lampAmber,
-            contentColor = Color(0xFF1B1105),
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 20.dp)
-                .border(1.dp, palette.lampCore.copy(alpha = 0.50f), RoundedCornerShape(18.dp)),
-            icon = { Icon(TablerIcons.Plus, contentDescription = null, modifier = Modifier.size(20.dp)) },
-            text = { Text("New message", style = MaterialTheme.typography.labelLarge) }
-        )
     }
 
-    if (showNewSheet) {
+    if (composingNew) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var recipient by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
         ModalBottomSheet(
-            onDismissRequest = { showNewSheet = false },
+            onDismissRequest = { onComposingNewChange(false) },
             sheetState = sheetState,
             containerColor = palette.surfaceElevated,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -395,7 +337,7 @@ fun ConversationListScreen(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { showNewSheet = false }) {
+                    TextButton(onClick = { onComposingNewChange(false) }) {
                         Text("Cancel", color = palette.textSecondary)
                     }
                     Spacer(Modifier.width(8.dp))
@@ -404,7 +346,7 @@ fun ConversationListScreen(
                         shape = RoundedCornerShape(14.dp),
                         onClick = {
                             onStartNewMessage(recipient.trim(), body.trim())
-                            showNewSheet = false
+                            onComposingNewChange(false)
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.lampAmber,

@@ -1,5 +1,9 @@
 package com.lantern.sms.ui.lantern
 
+import compose.icons.tablericons.Palette
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -61,14 +65,9 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * The Hanging Lamp Header — replaces any flat top app bar.
- * Features:
- * - Thin tether from ceiling with visible mechanical latch
- * - Single tap on tether toggles lock/unlock (locked springs back; unlocked stays where dropped)
- * - Double tap on lamp detaches it; dragging anywhere relights every visible bubble live
- * - Critically damped spring physics inheriting pointer velocity
- * - Bright filament core with contact initial set into the glass orb
- * - Optional cobweb overlay when conversation is neglected
+ * The conversation's top bar: one slim row, so messages keep the screen.
+ * The lamp still comes free: double tap or drag it anywhere to relight the bubbles,
+ * long press to lock or unlock its tether.
  */
 @Composable
 fun HangingLampHeader(
@@ -85,6 +84,7 @@ fun HangingLampHeader(
     onToggleLock: () -> Unit,
     onBack: (() -> Unit)? = null,
     onTogglePause: (() -> Unit)? = null,
+    onOptions: (() -> Unit)? = null,
     onDragSpeedChanged: (Float, Boolean) -> Unit = { _, _ -> },
     onSnapBack: () -> Unit = {},
     onLampCenterChanged: (Offset) -> Unit,
@@ -96,106 +96,65 @@ fun HangingLampHeader(
 
     var detached by remember { mutableStateOf(false) }
     val lampOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    val statusTop = WindowInsets.statusBars.getTop(density)
-    val restingY = with(density) { 96.dp.toPx() } + statusTop
-    val maxX = with(density) { 180.dp.toPx() }
+    var headerOrigin by remember { mutableStateOf(Offset.Zero) }
+    var headerWidth by remember { mutableStateOf(0f) }
+    var slotOrigin by remember { mutableStateOf(Offset.Zero) }
+    val restX = slotOrigin.x - headerOrigin.x
     val maxY = with(density) { 360.dp.toPx() }
+    val flameX = with(density) { 18.dp.toPx() }
+    val flameY = with(density) { 54.dp.toPx() } * LampRenderer.FLAME_Y
 
-    LaunchedEffect(lampOffset.value, restingY, statusTop) {
-        onLampCenterChanged(Offset(lampOffset.value.x, restingY + lampOffset.value.y))
+    LaunchedEffect(lampOffset.value, slotOrigin, headerOrigin, headerWidth) {
+        // x is measured from the header's centre, y from its top
+        onLampCenterChanged(
+            Offset(
+                restX + flameX - headerWidth / 2f + lampOffset.value.x,
+                slotOrigin.y - headerOrigin.y + flameY + lampOffset.value.y
+            )
+        )
     }
 
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned {
+                headerOrigin = it.positionInRoot()
+                headerWidth = it.size.width.toFloat()
+            }
             .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        // Optional subtle back button on compact single-pane view
         if (showBackButton && onBack != null) {
             GlassIconButton(
                 icon = TablerIcons.ArrowLeft,
                 contentDescription = "Back to conversations",
                 onClick = onBack,
-                size = 42.dp,
-                iconSize = 19.dp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 18.dp, start = 4.dp)
+                size = 44.dp,
+                iconSize = 19.dp
             )
+            Spacer(Modifier.width(6.dp))
         }
 
-        // Optional pause/resume auto-reply action for this thread
-        if (isPaused != null && onTogglePause != null) {
-            GlassIconButton(
-                icon = if (isPaused) TablerIcons.PlayerPlay else TablerIcons.PlayerPause,
-                contentDescription = if (isPaused) "Resume auto-reply for this conversation" else "Pause auto-reply for this conversation",
-                tint = if (isPaused) palette.lampAmber else palette.textSecondary,
-                accentTint = if (isPaused) palette.lampAmber else null,
-                onClick = onTogglePause,
-                size = 42.dp,
-                iconSize = 18.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 18.dp, end = 4.dp)
-            )
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        // the outer box holds the lamp's place while the lamp itself travels
+        Box(
+            modifier = Modifier
+                .size(width = 36.dp, height = 54.dp)
+                .onGloballyPositioned { slotOrigin = it.positionInRoot() }
+                .zIndex(1f)
         ) {
-            // Tether + latch (tap to toggle lock)
-            Box(
-                modifier = Modifier
-                    .width(56.dp)
-                    .height(26.dp)
-                    .semantics {
-                        contentDescription = if (isLocked) "Lamp tether locked. Tap to unlock."
-                        else "Lamp tether unlocked. Tap to lock."
-                    }
-                    .clickable(enabled = !isFixed) { onToggleLock() },
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
-                    val cx = size.width / 2f
-                    val endX = cx + lampOffset.value.x * 0.25f
-                    // Thin brass tether line
-                    drawLine(
-                        color = palette.lampAmber.copy(alpha = if (isLocked) 0.72f else 0.35f),
-                        start = Offset(cx, 0f),
-                        end = Offset(endX, size.height),
-                        strokeWidth = if (isLocked) 2.2f else 1.2f,
-                        cap = StrokeCap.Round
-                    )
-                    // Visible small mechanical latch indicator
-                    drawCircle(
-                        color = if (isLocked) palette.lampAmber else palette.textSecondary.copy(alpha = 0.45f),
-                        radius = if (isLocked) 4.5f else 3.2f,
-                        center = Offset(cx, 10f)
-                    )
-                    if (!isLocked) {
-                        drawLine(
-                            color = palette.sceneBackground,
-                            start = Offset(cx - 2f, 8f),
-                            end = Offset(cx + 2f, 12f),
-                            strokeWidth = 1.6f
-                        )
-                    }
-                }
-            }
-
-            // Draggable Glowing Orb
             Box(
                 modifier = Modifier
                     .offset { IntOffset(lampOffset.value.x.roundToInt(), lampOffset.value.y.roundToInt()) }
-                    .size(width = 80.dp, height = 120.dp)
+                    .size(width = 36.dp, height = 54.dp)
                     .semantics {
-                        contentDescription = "Conversation lamp for $title. Double tap to detach and drag."
+                        contentDescription = "Conversation lamp for $title. Double tap to detach and drag. " +
+                            if (isLocked) "Long press to unlock the tether." else "Long press to lock the tether."
                     }
                     .pointerInput(isFixed, isLocked, reducedMotion) {
                         if (isFixed) return@pointerInput
                         detectTapGestures(
+                            onLongPress = { onToggleLock() },
                             onDoubleTap = {
                                 detached = !detached
                                 if (!detached && isLocked) {
@@ -239,7 +198,7 @@ fun HangingLampHeader(
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val target = Offset(
-                                    (lampOffset.value.x + dragAmount.x).coerceIn(-maxX, maxX),
+                                    (lampOffset.value.x + dragAmount.x).coerceIn(-restX, (headerWidth - restX).coerceAtLeast(0f)),
                                     (lampOffset.value.y + dragAmount.y).coerceIn(-12f, maxY)
                                 )
                                 val speed = hypot(dragAmount.x, dragAmount.y) * 60f
@@ -249,26 +208,21 @@ fun HangingLampHeader(
                                 }
                             }
                         )
-                    },
-                contentAlignment = Alignment.Center
+                    }
             ) {
                 RealLamp(
                     flameColor = lampColor,
-                    modifier = Modifier.size(width = 80.dp, height = 120.dp),
+                    modifier = Modifier.size(width = 36.dp, height = 54.dp),
                     flame = flameIntensity,
                     halo = !palette.highContrast
                 )
-
                 if (cobwebStrands > 0 && !palette.highContrast) {
-                    CobwebOverlay(
-                        strandCount = cobwebStrands,
-                        swayPhase = 0.4f,
-                        modifier = Modifier.size(56.dp)
-                    )
+                    CobwebOverlay(strandCount = cobwebStrands, swayPhase = 0.4f, modifier = Modifier.size(36.dp))
                 }
             }
+        }
 
-            Spacer(Modifier.height(2.dp))
+        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -276,7 +230,7 @@ fun HangingLampHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (subtitle.isNotBlank()) {
+            if (subtitle.isNotBlank() && subtitle != title) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
@@ -285,7 +239,29 @@ fun HangingLampHeader(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(6.dp))
+        }
+
+        if (onOptions != null) {
+            GlassIconButton(
+                icon = TablerIcons.Palette,
+                contentDescription = "Lamp and bubble options",
+                tint = lampColor,
+                onClick = onOptions,
+                size = 44.dp,
+                iconSize = 18.dp
+            )
+        }
+        if (isPaused != null && onTogglePause != null) {
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(
+                icon = if (isPaused) TablerIcons.PlayerPlay else TablerIcons.PlayerPause,
+                contentDescription = if (isPaused) "Resume auto-reply for this conversation" else "Pause auto-reply for this conversation",
+                tint = if (isPaused) palette.lampAmber else palette.textSecondary,
+                accentTint = if (isPaused) palette.lampAmber else null,
+                onClick = onTogglePause,
+                size = 44.dp,
+                iconSize = 18.dp
+            )
         }
     }
 }

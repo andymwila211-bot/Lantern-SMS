@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.lantern
 
+import compose.icons.tablericons.History
+import compose.icons.tablericons.Plus
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.Canvas
@@ -161,6 +163,8 @@ fun VerticalLampRail(
     onOpenAssistant: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenActivityLog: () -> Unit,
+    onNewMessage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLanternPalette.current
@@ -191,10 +195,27 @@ fun VerticalLampRail(
             )
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(16.dp))
+        GlassIconButton(
+            icon = TablerIcons.Plus,
+            contentDescription = "New message",
+            tint = palette.lampAmber,
+            accentTint = palette.lampAmber,
+            size = 48.dp,
+            iconSize = 22.dp,
+            onClick = onNewMessage
+        )
 
         Spacer(Modifier.weight(1f))
 
+        GlassIconButton(
+            icon = TablerIcons.History,
+            contentDescription = "Open AI activity log",
+            tint = palette.textSecondary,
+            size = 42.dp,
+            iconSize = 19.dp,
+            onClick = onOpenActivityLog
+        )
         Spacer(Modifier.height(8.dp))
         GlassIconButton(
             icon = TablerIcons.ChartBar,

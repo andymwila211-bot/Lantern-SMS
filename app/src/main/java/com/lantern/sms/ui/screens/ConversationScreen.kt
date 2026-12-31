@@ -228,7 +228,7 @@ fun ConversationScreen(
                         .hazeSource(state = hazeState),
                     contentPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,
-                        top = if (overlayHeaderHeightPx > 0) headerTopPadding + 12.dp else 240.dp,
+                        top = if (overlayHeaderHeightPx > 0) headerTopPadding + 12.dp else 96.dp,
                         bottom = 18.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -266,13 +266,7 @@ fun ConversationScreen(
                         .fillMaxWidth()
                         .then(
                             if (palette.woodGrain) Modifier.woodBeam(61)
-                            else Modifier.background(
-                                Brush.verticalGradient(
-                                    0f to palette.sceneBackground.copy(alpha = 0.96f),
-                                    0.68f to palette.sceneBackground.copy(alpha = 0.78f),
-                                    1f to palette.sceneBackground.copy(alpha = 0.04f)
-                                )
-                            )
+                            else Modifier.background(palette.sceneBackground)
                         )
                         .onGloballyPositioned { overlayHeaderHeightPx = it.size.height }
                 ) {
@@ -290,34 +284,11 @@ fun ConversationScreen(
                         onToggleLock = onToggleLampLock,
                         onBack = onBack,
                         onTogglePause = onTogglePause,
+                        onOptions = { showLampOptions = true },
                         onDragSpeedChanged = onDragSpeedChanged,
                         onSnapBack = onSnapBack,
                         onLampCenterChanged = { lampOffsetFromCenter = it }
                     )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(palette.surfaceElevated.copy(alpha = 0.55f))
-                                .border(0.75.dp, specularGlassBorder(accent = lampColor), RoundedCornerShape(50))
-                                .clickable { showLampOptions = true }
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(imageVector = TablerIcons.Palette, contentDescription = null,
-                                tint = lampColor, modifier = Modifier.size(13.dp))
-                            Text("Lamp options", style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary)
-                        }
-                    }
                 }
             }
 
