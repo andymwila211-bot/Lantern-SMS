@@ -32,7 +32,7 @@ import kotlin.math.sqrt
  *           the curved specular reflection ribbon, rim Fresnel, and caustic spill.
  *  - STONE: Real 3D chiseled engraving — text mask is subtracted directly into the
  *           rock heightfield before finite-difference normal lighting, with AO grooves,
- *           granite grain peeking through, sparse Worley fractures, optional SPLIT_ROCK
+ *           granite grain peeking through, chiselled facets, sparse wandering fractures, optional SPLIT_ROCK
  *           (two broken slabs fitted together), and optional veined little leaf.
  *  - WOOD:  Pyrographed / wood-burned lettering with soft toasted fiber halo,
  *           recessed grain normal lighting, oval heartwood knots, and optional leaf.
@@ -128,7 +128,7 @@ object ProceduralBubbleEngine {
 
         val bmp = when (style) {
             BubbleStyle.JELLY -> renderJelly(w, h, pad, isSent, seed, bendAmp, mask)
-            BubbleStyle.STONE -> renderStone(w, h, pad, isSent, seed, bendAmp, splitRock, withLeaf, mask)
+            BubbleStyle.STONE -> renderStone(w, h, pad, isSent, seed, bendAmp, splitRock, withLeaf, mask, text.body.paint.textSize / 24f)
             BubbleStyle.WOOD -> renderWood(w, h, pad, isSent, seed, bendAmp, withLeaf, mask, text.body.paint.textSize / 24f)
             BubbleStyle.STAMP -> renderStamp(w, h, pad, isSent, seed, mask)
             BubbleStyle.FROSTED -> Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -372,192 +372,237 @@ object ProceduralBubbleEngine {
         bendAmp: Float,
         splitRock: Boolean,
         withLeaf: Boolean,
-        textMask: FloatArray
+        textMask: FloatArray,
+        unit: Float
     ): Bitmap {
         val tw = w + pad * 2
         val th = h + pad * 2
         val size = tw * th
-        val heightBuf = FloatArray(size)
-        val alphaBuf = FloatArray(size)
-        val shadowBuf = FloatArray(size)
-        val bevelBuf = FloatArray(size)
-        val strataBuf = FloatArray(size)
-        val detailBuf = FloatArray(size)
-        val poresBuf = FloatArray(size)
-        val crackMainBuf = FloatArray(size)
-        val crackMaskBuf = FloatArray(size)
-        val edgeWeightBuf = FloatArray(size)
+        val wu = w / unit
+        val hu = h / unit
+        fun value(x: Float, y: Float, salt: Int) = ProceduralNoise.valueNoise(x, y, seed + salt)
+        fun noise(x: Float, y: Float, salt: Int, octaves: Int = 3) =
+            ProceduralNoise.fbm(x, y, seed + salt, octaves)
+        fun step(a: Float, b: Float, x: Float) = ProceduralNoise.smoothstep(a, b, x)
 
-        val textCarve = blurField(textMask, tw, th, radius = 1)
-        val textHalo = if (splitRock) blurField(textMask, tw, th, radius = 9) else textMask
+        // lettering keeps the face clear: no cracks or seam within this halo
+        val textHalo = blurField(textMask, tw, th, radius = 9)
 
-        val cx = tw * 0.5f
-        val cy = th * 0.5f
-        val hw = w * 0.5f
-        val hh = h * 0.5f
+        var draw = 0
+        fun random() = ProceduralNoise.hash1(1000 + draw++, seed)
+        fun random(lo: Float, hi: Float) = lo + (hi - lo) * random()
 
-        val splitXBase = cx + (ProceduralNoise.hash1(13, seed) - 0.5f) * (w * 0.16f)
-        val splitTilt = (ProceduralNoise.hash1(17, seed) - 0.5f) * 0.24f
-        val gapW = 2.0f + ProceduralNoise.hash1(19, seed) * 1.1f
+        // straight breaks between irregular points give a chipped, not wavy, outline
+        fun jag(samples: Int, step: Float, amp: Float): FloatArray {
+            val out = FloatArray(samples)
+            var from = -20f
+            var fromValue = random(-amp, amp)
+            var to = from + step * random(.5f, 1.5f)
+            var toValue = random(-amp, amp)
+            for (i in 0 until samples) {
+                val t = (i - pad + .5f) / unit
+                while (t > to) {
+                    from = to
+                    fromValue = toValue
+                    to += step * random(.5f, 1.5f)
+                    toValue = random(-amp, amp)
+                }
+                out[i] = fromValue + (toValue - fromValue) * (t - from) / (to - from)
+            }
+            return out
+        }
+        val topBig = jag(tw, 24f, 4f)
+        val topSmall = jag(tw, 7f, 1.4f)
+        val bottomBig = jag(tw, 28f, 4f)
+        val bottomSmall = jag(tw, 7f, 1.4f)
+        val leftJag = jag(th, 19f, 4f)
+        val rightJag = jag(th, 19f, 4f)
+        val corners = FloatArray(4) { 17f * random(.5f, 1.2f) }
 
-        val hiR: Float; val hiG: Float; val hiB: Float
-        val baseR: Float; val baseG: Float; val baseB: Float
-        val dkR: Float; val dkG: Float; val dkB: Float
-        val enR: Float; val enG: Float; val enB: Float
-        if (!isSent) {
-            hiR = 178f / 255f; hiG = 184f / 255f; hiB = 192f / 255f
-            baseR = 116f / 255f; baseG = 122f / 255f; baseB = 130f / 255f
-            dkR = 28f / 255f; dkG = 32f / 255f; dkB = 36f / 255f
-            enR = 20f / 255f; enG = 22f / 255f; enB = 26f / 255f
-        } else {
-            hiR = 212f / 255f; hiG = 184f / 255f; hiB = 148f / 255f
-            baseR = 152f / 255f; baseG = 126f / 255f; baseB = 94f / 255f
-            dkR = 42f / 255f; dkG = 32f / 255f; dkB = 22f / 255f
-            enR = 34f / 255f; enG = 24f / 255f; enB = 14f / 255f
+        // a few wandering fractures that start at the rim and fork once
+        val crack = FloatArray(size)
+        fun segment(ax: Float, ay: Float, bx: Float, by: Float, width: Float) {
+            val vx = bx - ax
+            val vy = by - ay
+            val reach = width + 1f
+            val x0 = (pad + (min(ax, bx) - reach) * unit).toInt().coerceIn(0, tw - 1)
+            val x1 = (pad + (max(ax, bx) + reach) * unit).toInt().coerceIn(0, tw - 1)
+            val y0 = (pad + (min(ay, by) - reach) * unit).toInt().coerceIn(0, th - 1)
+            val y1 = (pad + (max(ay, by) + reach) * unit).toInt().coerceIn(0, th - 1)
+            for (y in y0..y1) for (x in x0..x1) {
+                val px = (x - pad + .5f) / unit
+                val py = (y - pad + .5f) / unit
+                val t = (((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)).coerceIn(0f, 1f)
+                val dx = px - ax - t * vx
+                val dy = py - ay - t * vy
+                val v = 1f - step(width * .3f, width + .5f, sqrt(dx * dx + dy * dy))
+                val i = y * tw + x
+                if (v > crack[i]) crack[i] = v
+            }
+        }
+        fun fracture(startX: Float, startY: Float, heading: Float, length: Float, width: Float, forks: Boolean) {
+            var x = startX
+            var y = startY
+            var angle = heading
+            val count = (length / 5f).toInt()
+            for (i in 0 until count) {
+                angle += random(-.55f, .55f) + (heading - angle) * .35f
+                val nextX = x + cos(angle) * 5f
+                val nextY = y + sin(angle) * 5f
+                val wide = width * (1f - i / (count + 1f)).pow(.8f)
+                segment(x, y, nextX, nextY, wide)
+                x = nextX
+                y = nextY
+                if (forks && i == count / 2) {
+                    val turn = if (random() > .5f) 1f else -1f
+                    fracture(x, y, heading + turn * random(.6f, 1.1f), length * .45f, width * .6f, false)
+                }
+            }
+        }
+        fracture(wu * random(.72f, .9f), 4f, random(1.7f, 2.5f), random(55f, 85f), 1.4f, true)
+        fracture(wu * random(.3f, .6f), hu - 4f, random(-1.1f, -.4f), random(35f, 60f), 1.1f, true)
+
+        val splitX = tw * .5f + (ProceduralNoise.hash1(13, seed) - .5f) * (w * .16f)
+        val splitTilt = (ProceduralNoise.hash1(17, seed) - .5f) * .24f
+        val gapW = 2f + ProceduralNoise.hash1(19, seed) * 1.1f
+
+        // flat chiselled triangles on a turned, warped lattice; continuous, so creases never read as cracks
+        fun facet(x: Float, y: Float, cell: Float, c: Float, s: Float, salt: Int): Float {
+            var u = (x * c - y * s) / cell + (value(x / 23f, y / 23f, salt) - .5f) * 1.3f
+            val v = (x * s + y * c) / cell + (value(x / 23f, y / 23f, salt + 1) - .5f) * 1.3f
+            u += v * .5f
+            val iu = kotlin.math.floor(u).toInt()
+            val iv = kotlin.math.floor(v).toInt()
+            val fu = u - iu
+            val fv = v - iv
+            val h00 = ProceduralNoise.hash2(iu, iv, seed + salt)
+            val h11 = ProceduralNoise.hash2(iu + 1, iv + 1, seed + salt)
+            val plane = if (fu > fv) {
+                val h10 = ProceduralNoise.hash2(iu + 1, iv, seed + salt)
+                h00 + (h10 - h00) * fu + (h11 - h10) * fv
+            } else {
+                val h01 = ProceduralNoise.hash2(iu, iv + 1, seed + salt)
+                h00 + (h11 - h01) * fu + (h01 - h00) * fv
+            }
+            return plane - .5f
         }
 
+        val base = if (isSent) floatArrayOf(170f, 138f, 104f) else floatArrayOf(126f, 128f, 130f)
+        val dark = if (isSent) floatArrayOf(48f, 36f, 28f) else floatArrayOf(40f, 42f, 46f)
+        val light = if (isSent) floatArrayOf(232f, 208f, 172f) else floatArrayOf(208f, 210f, 212f)
+        val ink = if (isSent) floatArrayOf(22f, 17f, 13f) else floatArrayOf(14f, 16f, 19f)
+
+        val red = FloatArray(size)
+        val green = FloatArray(size)
+        val blue = FloatArray(size)
+        val height = FloatArray(size)
+        val alpha = FloatArray(size)
+
         for (y in 0 until th) {
-            val yf = y.toFloat()
-            val row = y * tw
             for (x in 0 until tw) {
-                val xf = x.toFloat()
-                val idx = row + x
-                val nx = (xf - cx) / hw
-                val bendY = bendAmp * (1f - nx * nx)
+                val idx = y * tw + x
+                val nx = (x - tw * .5f) / (w * .5f)
+                val bend = bendAmp * (1f - nx * nx)
+                val px = (x - pad + .5f) / unit
+                val py = (y - pad + .5f - bend) / unit
 
-                val edgeWarpX = (ProceduralNoise.fbm(xf * 0.036f, yf * 0.036f, seed + 5, 3) - 0.5f) * 10.0f
-                val edgeWarpY = (ProceduralNoise.fbm(xf * 0.040f, yf * 0.040f, seed + 91, 3) - 0.5f) * 8.0f
-                val chipNoise = (ProceduralNoise.ridgedFbm(xf * 0.08f, yf * 0.08f, seed + 303, 2) - 0.5f) * 6.5f
+                val row = (y - bend).roundToInt().coerceIn(0, th - 1)
+                val top = 6f + topBig[x] + topSmall[x]
+                val bottom = hu - 6f + bottomBig[x] + bottomSmall[x]
+                val left = 6f + leftJag[row]
+                val right = wu - 6f + rightJag[row]
+                var sdf = max(max(top - py, py - bottom), max(left - px, px - right))
+                sdf = max(sdf, (corners[0] - (px - 6f) - (py - 6f)) * .7f)
+                sdf = max(sdf, (corners[1] + (px - wu + 6f) - (py - 6f)) * .7f)
+                sdf = max(sdf, (corners[2] - (px - 6f) + (py - hu + 6f)) * .7f)
+                sdf = max(sdf, (corners[3] + (px - wu + 6f) + (py - hu + 6f)) * .7f)
+                if (sdf > 6f) continue
+                sdf += (noise(px / 5f, py / 5f, 1, 2) - .5f) * 3.6f
 
-                val rx = abs(xf - cx) + edgeWarpX * 0.6f + chipNoise * 0.45f
-                val ry = abs(yf - cy - bendY) + edgeWarpY * 0.65f + chipNoise * 0.5f
-                val chamfer = ((rx - (hw - 11f)) + (ry - (hh - 10f)) - 7f).coerceIn(-40f, 40f)
-                var sdf = max(max(rx - hw, ry - hh), chamfer * 0.72f)
-
-                var splitSide = 0f
-                var splitGap = 0f
-                var clearOfText = 1f
+                val clear = (1f - textHalo[idx] * 14f).coerceIn(0f, 1f)
+                var halfTone = 1f
                 if (splitRock) {
-                    clearOfText = (1f - textHalo[idx] * 14f).coerceIn(0f, 1f)
-                    val splitJag = (ProceduralNoise.fbm(yf * 0.085f, xf * 0.02f, seed + 777, 3) - 0.5f) * 15f
-                    val seamDist = (xf - splitXBase) + (yf - cy) * splitTilt + splitJag
-                    val open = ProceduralNoise.smoothstep(0.45f, 0.95f, abs(yf - cy - bendY) / hh) * clearOfText
-                    val gapSdf = gapW * open - abs(seamDist) - (1f - open) * 1.5f
-                    sdf = max(sdf, gapSdf)
-                    val blend = 0.5f + (1f - clearOfText) * 40f
-                    splitSide = ProceduralNoise.smoothstep(-blend, blend, seamDist)
-                    splitGap = ProceduralNoise.smoothstep(6.0f, 0f, abs(seamDist)) * clearOfText
+                    // both halves share one texture; only the open part of the break differs
+                    val splitJag = (noise((y - pad) * .085f, x * .02f, 777) - .5f) * 15f
+                    val seamDist = (x - splitX) + (y - th * .5f) * splitTilt + splitJag
+                    val open = step(.45f, .95f, abs(y - th * .5f - bend) / (h * .5f)) * clear
+                    sdf = max(sdf, (gapW * open - abs(seamDist) - (1f - open) * 1.5f) / unit)
+                    halfTone = 1f + (step(-1f, 1f, seamDist) - .5f) * .16f * open
                 }
 
-                val alpha = 1f - ProceduralNoise.smoothstep(-0.9f, 1.1f, sdf)
-                alphaBuf[idx] = alpha
+                val cover = 1f - step(-.5f, .7f, sdf)
+                alpha[idx] = cover
+                if (cover <= .004f) continue
 
-                val shRx = abs(xf - (cx + 1.5f)) + edgeWarpX * 0.6f + chipNoise * 0.45f
-                val shRy = abs(yf - (cy + 6.8f) - bendY) + edgeWarpY * 0.65f + chipNoise * 0.5f
-                val shSdf = max(shRx - hw, shRy - hh)
-                shadowBuf[idx] = exp(-max(shSdf, 0f) / 6.5f) * 0.64f
+                val edge = 1f - step(3f, 17f, -sdf)
+                val turnedX = px * .82f - py * .57f
+                val turnedY = px * .57f + py * .82f
+                val fine = value(turnedX / 1.6f, turnedY / 1.6f, 31)
+                val coarse = value(turnedY / 2.6f, turnedX / 2.6f, 32)
+                val mottle = noise(turnedX / 24f, turnedY / 18f, 30)
+                val tone = (1f + (mottle - .5f) * .55f) * halfTone
+                val darkFleck = step(.72f, .9f, fine) * .45f
+                val lightFleck = step(.76f, .93f, coarse) * .35f
+                var r = base[0] * tone
+                var g = base[1] * tone
+                var b = base[2] * tone
+                r += (dark[0] - r) * darkFleck
+                g += (dark[1] - g) * darkFleck
+                b += (dark[2] - b) * darkFleck
+                r += (light[0] - r) * lightFleck
+                g += (light[1] - g) * lightFleck
+                b += (light[2] - b) * lightFleck
 
-                if (alpha <= 0.004f) continue
+                val fracture = crack[idx] * clear
+                val halo = (textHalo[idx] * 6f).coerceIn(0f, 1f) * .45f
+                val rounded = 1f - (-sdf / 10f).coerceIn(0f, 1f)
+                var z = sqrt(1f - rounded * rounded) * 10f
+                z += facet(px, py, 21f, .97f, .25f, 10) * 13f * (.45f + .55f * edge)
+                z += facet(px, py, 10f, .75f, .66f, 20) * 4.6f * (.35f + .65f * edge)
+                z += (noise(turnedX / 4.5f, turnedY / 4.5f, 33) - .5f) * 1.5f
+                z = z * (1f - halo) + 9f * halo * (1f - edge)
+                height[idx] = z - fracture * 2.6f
 
-                val bevel = ProceduralNoise.smoothstep(0f, 13.0f, -sdf)
-                val bevelFacet = bevel + (ProceduralNoise.ridgedFbm(xf * 0.06f, yf * 0.06f, seed + 55, 2) - 0.5f) * 0.22f * (1f - bevel)
-                val strata = ProceduralNoise.fbm(xf * 0.028f + splitSide * 1.9f, yf * 0.048f + splitSide * 0.8f, seed + 111, 3)
-                val detail = ProceduralNoise.ridgedFbm(xf * 0.09f + splitSide * 3.1f, yf * 0.09f, seed + 222, 3)
-                val pores = ProceduralNoise.fbm(xf * 0.42f, yf * 0.42f, seed + 444, 3)
-
-                val wx = xf * 0.013f + (ProceduralNoise.fbm(xf * 0.036f, yf * 0.036f, seed + 511, 2) - 0.5f) * 0.78f
-                val wy = yf * 0.017f + (ProceduralNoise.fbm(xf * 0.036f, yf * 0.036f, seed + 613, 2) - 0.5f) * 0.78f
-                val crackMain = 1f - ProceduralNoise.smoothstep(0f, 0.030f, ProceduralNoise.worleyEdge(wx + splitSide * 1.7f, wy, seed + 701))
-
-                val wx2 = xf * 0.031f + (ProceduralNoise.fbm(xf * 0.06f, yf * 0.06f, seed + 911, 2) - 0.5f) * 0.58f
-                val wy2 = yf * 0.039f + (ProceduralNoise.fbm(xf * 0.06f, yf * 0.06f, seed + 929, 2) - 0.5f) * 0.58f
-                val crackFine = (1f - ProceduralNoise.smoothstep(0f, 0.024f, ProceduralNoise.worleyEdge(wx2, wy2, seed + 997))) * 0.32f
-
-                val edgeWeight = 0.14f + 0.86f * (1f - bevel * 0.84f)
-                val crackMask = max(((crackMain * 0.88f + crackFine * 0.45f) * edgeWeight).coerceIn(0f, 1f), splitGap * 0.82f)
-
-                bevelBuf[idx] = bevel
-                strataBuf[idx] = strata
-                detailBuf[idx] = detail
-                poresBuf[idx] = pores
-                crackMainBuf[idx] = crackMain
-                crackMaskBuf[idx] = crackMask
-                edgeWeightBuf[idx] = edgeWeight
-
-                val halfShiftH = if (splitRock) splitSide * 0.09f * clearOfText else 0f
-                // Subtract carved text directly into the rock heightfield!
-                heightBuf[idx] = bevelFacet * 0.78f + strata * 0.28f + detail * 0.24f + pores * 0.11f - crackMask * 0.58f - textCarve[idx] * 0.44f + halfShiftH
+                val cut = fracture * .85f
+                red[idx] = r + (18f - r) * cut
+                green[idx] = g + (14f - g) * cut
+                blue[idx] = b + (12f - b) * cut
             }
         }
 
+        val shadow = blurField(blurField(alpha, tw, th, radius = 5), tw, th, radius = 4)
         val pixels = IntArray(size)
-        val lx = -0.24f; val ly = -0.74f; val lz = 0.63f
-        val strength = 6.2f
+        val drop = (5f * unit).roundToInt()
+        val lip = max(1, (1.2f * unit).roundToInt())
         for (y in 0 until th) {
-            val row = y * tw
-            val ym = (y - 1).coerceAtLeast(0) * tw
-            val yp = (y + 1).coerceAtMost(th - 1) * tw
-            val yf = y.toFloat()
+            val up = max(y - 1, 0)
+            val down = min(y + 1, th - 1)
             for (x in 0 until tw) {
-                val idx = row + x
-                val alpha = alphaBuf[idx]
-                val shA = shadowBuf[idx]
-                if (alpha <= 0.004f) {
-                    pixels[idx] = ProceduralNoise.packArgb(0.04f, 0.03f, 0.02f, shA)
+                val idx = y * tw + x
+                val a = alpha[idx]
+                val cast = shadow[max(y - drop, 0) * tw + max(x - 2, 0)] * .75f
+                if (a <= .004f) {
+                    pixels[idx] = ProceduralNoise.packArgb(0f, 0f, 0f, cast)
                     continue
                 }
-                val xm = (x - 1).coerceAtLeast(0)
-                val xp = (x + 1).coerceAtMost(tw - 1)
-                val gx = (heightBuf[row + xp] - heightBuf[row + xm]) * 0.5f
-                val gy = (heightBuf[yp + x] - heightBuf[ym + x]) * 0.5f
-                val nxN = -gx * strength
-                val nyN = -gy * strength
-                val invLen = 1f / sqrt(nxN * nxN + nyN * nyN + 1f)
-                val nnx = nxN * invLen
-                val nny = nyN * invLen
-                val nnz = invLen
+                val gx = (height[y * tw + min(x + 1, tw - 1)] - height[y * tw + max(x - 1, 0)]) * .5f * unit
+                val gy = (height[down * tw + x] - height[up * tw + x]) * .5f * unit
+                val diffuse = ((gx * .4f + gy * .7f + .6f) / (1.005f * sqrt(gx * gx + gy * gy + 1f))).coerceIn(0f, 1f)
+                val lit = .22f + 1.2f * diffuse
 
-                val ndotl = (nnx * lx + nny * ly + nnz * lz).coerceIn(0f, 1f)
-                val bevel = bevelBuf[idx]
-                val crackMask = crackMaskBuf[idx]
-                val crackMain = crackMainBuf[idx]
-                val ew = edgeWeightBuf[idx]
-                val tm = textMask[idx]
-                val pores = poresBuf[idx]
+                val letter = textMask[idx]
+                val above = textMask[max(y - lip, 0) * tw + x]
+                val catchLight = (above - letter).coerceAtLeast(0f) * 55f
+                var r = red[idx] * lit + catchLight
+                var g = green[idx] * lit + catchLight
+                var b = blue[idx] * lit + catchLight
+                r += (ink[0] - r) * letter * .97f
+                g += (ink[1] - g) * letter * .97f
+                b += (ink[2] - b) * letter * .97f
 
-                val fleck = if (ProceduralNoise.hash2(x, y, seed + 1234) > 0.91f) 0.18f else 0f
-                val pit = if (ProceduralNoise.hash2(x, y, seed + 5678) < 0.09f) 0.15f else 0f
-                val tone = (0.36f + strataBuf[idx] * 0.44f + detailBuf[idx] * 0.24f + fleck - pit).coerceIn(0f, 1f)
-
-                val aR = baseR * (1f - tone) + hiR * tone
-                val aG = baseG * (1f - tone) + hiG * tone
-                val aB = baseB * (1f - tone) + hiB * tone
-
-                val ao = (1f - crackMask * 0.88f - tm * 0.42f - (1f - bevel) * 0.36f * (nny + 0.3f).coerceIn(0f, 1f)).coerceIn(0.12f, 1f)
-                val diff = (0.48f + 0.78f * ndotl) * ao
-
-                var cR = aR * diff * (1f - crackMain * ew * 0.65f) + dkR * (crackMain * ew * 0.25f)
-                var cG = aG * diff * (1f - crackMain * ew * 0.65f) + dkG * (crackMain * ew * 0.25f)
-                var cB = aB * diff * (1f - crackMain * ew * 0.65f) + dkB * (crackMain * ew * 0.25f)
-
-                // Grain peeks through carved letter grooves!
-                val gMod = 0.78f + 0.28f * pores
-                cR = cR * (1f - tm * 0.90f) + (enR * gMod) * (tm * 0.90f)
-                cG = cG * (1f - tm * 0.90f) + (enG * gMod) * (tm * 0.90f)
-                cB = cB * (1f - tm * 0.90f) + (enB * gMod) * (tm * 0.90f)
-
-                val under = (((yf - (cy + hh * 0.52f)) / (hh * 0.55f)).coerceIn(0f, 1f)) * (1f - bevel) * 0.54f
-                val uMul = 1f - under
-                cR *= uMul; cG *= uMul; cB *= uMul
-
-                val finalA = alpha + shA * (1f - alpha)
-                val invA = 1f / (finalA + 1e-6f)
-                pixels[idx] = ProceduralNoise.packArgb(
-                    (cR * alpha + 0.04f * shA * (1f - alpha)) * invA,
-                    (cG * alpha + 0.03f * shA * (1f - alpha)) * invA,
-                    (cB * alpha + 0.02f * shA * (1f - alpha)) * invA,
-                    finalA
-                )
+                val finalA = a + cast * (1f - a)
+                val keep = a / (finalA * 255f + 1e-6f)
+                pixels[idx] = ProceduralNoise.packArgb(r * keep, g * keep, b * keep, finalA)
             }
         }
 
