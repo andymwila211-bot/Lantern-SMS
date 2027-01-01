@@ -139,8 +139,10 @@ object LlmValidation {
             toolSpec(
                 "list_waiting",
                 "List people who are waiting for the owner's reply, longest first. Service senders are excluded.",
-                JSONObject(),
-                emptyList()
+                JSONObject().apply {
+                    put("min_hours", prop("integer", "Only people waiting at least this many hours; 0 for everyone"))
+                },
+                listOf("min_hours")
             )
         )
         arr.put(

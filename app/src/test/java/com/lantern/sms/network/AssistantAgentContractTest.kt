@@ -9,7 +9,7 @@ import org.junit.Test
 class AssistantAgentContractTest {
     @Test fun toolCatalogIsBoundedAndSchemasRejectUnknownFields() {
         val tools = LlmValidation.buildAssistantToolsJson()
-        assertEquals(8, tools.length())
+        assertEquals(9, tools.length())
         for (i in 0 until tools.length()) {
             val function = tools.getJSONObject(i).getJSONObject("function")
             val parameters = function.getJSONObject("parameters")

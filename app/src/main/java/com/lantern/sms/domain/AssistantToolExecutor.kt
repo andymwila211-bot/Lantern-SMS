@@ -63,7 +63,7 @@ class AssistantToolExecutor(
             "remove_from_allow_list" -> listOf("number_or_name")
             "pause_auto_reply" -> listOf("contact", "paused")
             "set_reminder" -> listOf("title", "minutes_from_now")
-            "list_waiting" -> emptyList()
+            "list_waiting" -> listOf("min_hours")
             else -> return ToolExecutionOutcome.Blocked("Unrecognized tool.")
         }
         if (required.any { !args.has(it) || args.isNull(it) }) {
@@ -262,6 +262,7 @@ class AssistantToolExecutor(
                         ChatHealth.waitingMs(conv, ChatHealth.isService(conv, conv.threadId in written), now)
                             ?.let { conv to it }
                     }
+                    .filter { it.second >= args.optLong("min_hours", 0).coerceIn(0, 87_600) * 3_600_000L }
                     .sortedByDescending { it.second }
                 val quoted = waiting.take(15).joinToString("\n") { (conv, ms) ->
                     "Waiting ${ChatHealth.age(ms)}: " +
