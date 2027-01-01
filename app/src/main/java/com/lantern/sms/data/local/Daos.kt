@@ -68,6 +68,12 @@ interface ConversationDao {
 
 @Dao
 interface MessageDao {
+    @Query("SELECT DISTINCT threadId FROM messages WHERE isIncoming = 0")
+    fun observeThreadIdsOwnerWroteIn(): Flow<List<Long>>
+
+    @Query("SELECT DISTINCT threadId FROM messages WHERE isIncoming = 0")
+    suspend fun getThreadIdsOwnerWroteIn(): List<Long>
+
     @Query("SELECT * FROM (SELECT * FROM messages WHERE threadId = :threadId ORDER BY timestampMs DESC LIMIT 300) ORDER BY timestampMs ASC")
     fun observeThread(threadId: Long): Flow<List<MessageEntity>>
 

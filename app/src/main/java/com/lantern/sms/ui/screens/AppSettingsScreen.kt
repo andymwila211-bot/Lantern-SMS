@@ -196,7 +196,7 @@ fun AppSettingsScreen(
                 }
             }
             ToggleRow(
-                title = "Cobwebs and dust on the inbox",
+                title = "Cobwebs on chats left unopened",
                 checked = settings.cobwebsEnabled,
                 query = query,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(cobwebsEnabled = v) } }

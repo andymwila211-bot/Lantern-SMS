@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.domain.ChatHealth
 import com.lantern.sms.ui.components.InboxHeader
 import com.lantern.sms.ui.components.WoodAvatar
 import com.lantern.sms.ui.skins.neglected
@@ -87,6 +88,8 @@ import java.util.Locale
 fun ConversationListScreen(
     conversations: List<ConversationEntity>,
     allowListedIds: Set<Long>,
+    writtenThreadIds: Set<Long>,
+    openedAt: Map<Long, Long>,
     selectedThreadId: Long?,
     settings: AppSettingsState,
     composingNew: Boolean,
@@ -117,7 +120,6 @@ fun ConversationListScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .neglected(enabled = settings.cobwebsEnabled && !palette.highContrast)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -228,6 +230,8 @@ fun ConversationListScreen(
                                 isSelected = conv.threadId == selectedThreadId,
                                 isAllowListed = true,
                                 settings = settings,
+                                ownerHasWritten = conv.threadId in writtenThreadIds,
+                                openedAtMs = openedAt[conv.threadId] ?: 0L,
                                 onClick = { onSelectConversation(conv.threadId) }
                             )
                         }
@@ -247,6 +251,8 @@ fun ConversationListScreen(
                                 isSelected = conv.threadId == selectedThreadId,
                                 isAllowListed = false,
                                 settings = settings,
+                                ownerHasWritten = conv.threadId in writtenThreadIds,
+                                openedAtMs = openedAt[conv.threadId] ?: 0L,
                                 onClick = { onSelectConversation(conv.threadId) }
                             )
                         }
@@ -332,9 +338,17 @@ private fun ConversationRowCard(
     isSelected: Boolean,
     isAllowListed: Boolean,
     settings: AppSettingsState,
+    ownerHasWritten: Boolean,
+    openedAtMs: Long,
     onClick: () -> Unit
 ) {
     val palette = LocalLanternPalette.current
+    val now = System.currentTimeMillis()
+    val service = ChatHealth.isService(conv, ownerHasWritten)
+    val waiting = ChatHealth.waitingMs(conv, service, now)
+    // services are not people you are neglecting, so they stay clean
+    val decay = if (service || !settings.cobwebsEnabled || palette.highContrast) 0
+    else ChatHealth.decayStage(ChatHealth.unopenedMs(conv, openedAtMs, now))
     val dateText = remember(conv.lastTimestampMs) { shortTime(conv.lastTimestampMs) }
     val unread = conv.unreadCount > 0
 
@@ -352,6 +366,7 @@ private fun ConversationRowCard(
             .background(
                 if (isSelected) palette.textPrimary.copy(alpha = 0.08f) else Color.Transparent
             )
+            .neglected(stage = decay, seed = 7 + (conv.threadId % 4).toInt())
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -408,6 +423,19 @@ private fun ConversationRowCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    val tag = when {
+                        service -> "Service · no reply"
+                        waiting != null && waiting >= 86_400_000L -> "Waiting ${ChatHealth.age(waiting)}"
+                        else -> null
+                    }
+                    if (tag != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (service) palette.textSecondary else palette.lampAmber
+                        )
+                    }
                     if (conv.autoReplyPaused) {
                         Spacer(Modifier.width(6.dp))
                         Text(

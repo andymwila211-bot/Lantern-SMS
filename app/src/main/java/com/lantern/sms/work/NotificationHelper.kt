@@ -64,6 +64,26 @@ object NotificationHelper {
         } else true
     }
 
+    fun showWaiting(context: Context, count: Int, names: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val open = PendingIntent.getActivity(
+            context, 7, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (count == 1) "Someone is waiting for a reply" else "$count people are waiting for a reply"
+        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(title)
+            .setContentText(names)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(names))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(7, notification) }
+    }
+
     fun showIncomingMessage(
         context: Context,
         threadId: Long,

@@ -99,27 +99,28 @@ fun Modifier.woodBeam(seed: Int = 61): Modifier {
     return if (palette.woodGrain) woodTexture("beam", seed, palette.surfaceElevated) else this
 }
 
-private var websCache: Pair<IntSize, ImageBitmap>? = null
+private val webs = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+}
 
-/** Dust and cobwebs strung over everything in this panel. Touches pass straight through. */
+/** Rots this one surface according to how long it has been left. Touches pass through. */
 @Composable
-fun Modifier.neglected(enabled: Boolean): Modifier {
+fun Modifier.neglected(stage: Int, seed: Int): Modifier {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val unit = LocalDensity.current.density
-    val sheet by produceState(websCache, size, enabled) {
-        if (!enabled || size.width <= 0 || size.height <= 0) return@produceState
-        value = websCache?.takeIf { it.first == size } ?: withContext(Dispatchers.Default) {
-            val pixels = Cobwebs.render(size.width, size.height, unit)
-            size to Bitmap.createBitmap(pixels, size.width, size.height, Bitmap.Config.ARGB_8888).asImageBitmap()
-        }.also { websCache = it }
+    val key = "${size.width}|${size.height}|$stage|$seed"
+    val sheet by produceState<ImageBitmap?>(null, key) {
+        value = null
+        if (stage <= 0 || size.width <= 0 || size.height <= 0) return@produceState
+        value = webs.get(key) ?: withContext(Dispatchers.Default) {
+            val pixels = Cobwebs.render(size.width, size.height, unit, stage, seed)
+            Bitmap.createBitmap(pixels, size.width, size.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }.also { webs.put(key, it) }
     }
     return this
         .onSizeChanged { size = it }
         .drawWithContent {
             drawContent()
-            val image = sheet?.second
-            if (enabled && image != null) {
-                drawImage(image, dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()))
-            }
+            sheet?.let { drawImage(it) }
         }
 }

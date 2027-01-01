@@ -10,12 +10,13 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The neglect laid over the inbox: grime at the edges, settled dust and real spider silk.
- * One transparent ARGB sheet for the whole panel, drawn once and cached.
+ * What neglect does to one chat: grime, settled dust and spider silk, thickening by stage.
+ * A transparent ARGB strip drawn over that chat's row.
  */
 object Cobwebs {
 
-    fun render(width: Int, height: Int, unit: Float, seed: Int = 7): IntArray {
+    fun render(width: Int, height: Int, unit: Float, stage: Int, seed: Int): IntArray {
+        val level = (stage / 4f).coerceIn(0f, 1f)
         val silk = FloatArray(width * height)
         val dust = FloatArray(width * height)
         var draws = 0
@@ -74,7 +75,7 @@ object Cobwebs {
                     random(-2f, 2f) * unit, random(0f, 5f) * unit, 0.65f * unit, alpha
                 )
             }
-            var radius = 13f * unit
+            var radius = 9f * unit
             while (radius < size) {
                 for (k in 0 until spokes - 1) {
                     if (random(0f, 1f) < 0.13f + 0.22f * radius / size) continue
@@ -92,7 +93,7 @@ object Cobwebs {
                         0.45f * unit, alpha * 0.8f
                     )
                 }
-                radius += random(10f, 19f) * unit
+                radius += random(8f, 14f) * unit
             }
             // broken ends hanging loose
             repeat(5) {
@@ -107,42 +108,23 @@ object Cobwebs {
         val w = width.toFloat()
         val h = height.toFloat()
         val half = PI.toFloat() / 2f
-        val span = min(w, h)
-        web(0f, 0f, 0f, half, span * 0.52f, 8, 0.62f)
-        web(w, 0f, half, half * 2f, span * 0.66f, 10, 0.66f)
-        web(0f, h, -half, 0f, span * 0.56f, 8, 0.52f)
-        web(w, h, half * 2f, half * 3f, span * 0.38f, 7, 0.55f)
-        web(0f, h * 0.46f, -half * 0.85f, half * 0.85f, span * 0.24f, 6, 0.42f)
-        web(w, h * 0.68f, half * 1.15f, half * 2.85f, span * 0.28f, 6, 0.42f)
-
-        // long strays strung across the whole panel
-        val strays = floatArrayOf(0.02f, 0.2f, 0.98f, 0.33f, 0.0f, 0.62f, 1f, 0.52f, 0.05f, 0.83f, 0.96f, 0.93f, 0.28f, 0.0f, 1f, 0.17f)
-        for (i in strays.indices step 4) {
-            val ax = strays[i] * w
-            val ay = strays[i + 1] * h
-            val bx = strays[i + 2] * w
-            val by = strays[i + 3] * h
-            val droop = random(18f, 46f) * unit
-            thread(ax, ay, bx, by, 0f, droop, 0.5f * unit, 0.3f)
-            thread(ax, ay + 5f * unit, bx, by + 3f * unit, random(-8f, 8f) * unit, droop * 1.35f, 0.35f * unit, 0.2f)
+        // a first web in one corner, then the others, each reaching further
+        val reachOut = h * (0.55f + 0.75f * level)
+        web(w, 0f, half, half * 2f, reachOut * 1.2f, 7, 0.4f + 0.3f * level)
+        if (stage >= 2) web(0f, h, -half, 0f, reachOut, 6, 0.3f + 0.3f * level)
+        if (stage >= 3) web(0f, 0f, 0f, half, reachOut * 0.9f, 6, 0.3f + 0.25f * level)
+        if (stage >= 4) web(w, h, half * 2f, half * 3f, reachOut * 1.1f, 7, 0.55f)
+        repeat(stage) {
+            val x = random(0f, w * 0.6f)
+            thread(x, 0f, x + random(w * 0.2f, w * 0.4f), h, random(-10f, 10f) * unit, random(4f, 16f) * unit, 0.4f * unit, 0.28f)
         }
 
-        // settled specks and lint
-        val specks = (w * h / (unit * unit) / 190f).toInt()
-        repeat(specks) {
+        // settled specks, mostly low down
+        repeat((w * h / (unit * unit) / 520f * level).toInt()) {
             val x = random(0f, w)
-            var y = random(0f, h)
-            if (it % 3 == 0) y = h - (h - y) * (h - y) / h * random(0f, 0.5f)
+            val y = h - random(0f, 1f) * random(0f, 1f) * h
             val r = random(0.25f, 1f)
-            segment(dust, x, y, x + random(-0.8f, 0.8f) * unit, y, r * r * 1.1f * unit, random(0.08f, 0.4f))
-        }
-        repeat(specks / 60) {
-            val x = random(0f, w)
-            val y = random(0f, h)
-            val mx = x + random(-8f, 8f) * unit
-            val my = y + random(-8f, 8f) * unit
-            segment(dust, x, y, mx, my, 0.4f * unit, 0.3f)
-            segment(dust, mx, my, mx + random(-8f, 8f) * unit, my + random(-8f, 8f) * unit, 0.35f * unit, 0.22f)
+            segment(dust, x, y, x + random(-0.8f, 0.8f) * unit, y, r * r * 1.2f * unit, random(0.15f, 0.55f))
         }
 
         val out = IntArray(width * height)
@@ -150,13 +132,13 @@ object Cobwebs {
             val v = y / unit
             for (x in 0 until width) {
                 val u = x / unit
-                val edge = min(min(x.toFloat(), w - x) / (w * 0.28f), min(y.toFloat(), h - y) / (h * 0.16f)).coerceIn(0f, 1f)
-                val blotch = ProceduralNoise.fbm(u / 70f, v / 70f, seed + 11, 4)
+                val edge = min(min(x.toFloat(), w - x) / (w * 0.22f), min(y.toFloat(), h - y) / (h * 0.45f)).coerceIn(0f, 1f)
+                val blotch = ProceduralNoise.fbm(u / 70f, v / 70f, seed + 11 + stage, 4)
                 val stain = ProceduralNoise.smoothstep(0.52f, 0.8f, ProceduralNoise.fbm(u / 34f, v / 46f, seed + 12, 4))
-                val grime = ((1f - edge) * (1f - edge) * 0.62f + stain * 0.3f) * (0.55f + blotch * 0.9f)
+                val grime = ((1f - edge) * (1f - edge) * 0.6f + stain * 0.4f + level * 0.16f) * (0.55f + blotch * 0.9f) * level
                 // a pale film, thickest where nothing gets wiped
                 val film = ProceduralNoise.smoothstep(0.42f, 0.85f, ProceduralNoise.fbm(u / 46f, v / 30f, seed + 13, 4)) *
-                    (0.07f + 0.13f * (1f - edge) + 0.12f * (y / h) * (y / h))
+                    (0.07f + 0.13f * (1f - edge) + 0.12f * (y / h) * (y / h)) * level * 1.4f
 
                 val i = y * width + x
                 var r = 0.035f

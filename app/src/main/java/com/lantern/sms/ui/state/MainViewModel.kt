@@ -138,7 +138,17 @@ class MainViewModel(private val app: LanternApp) : ViewModel() {
     private val _lampLocked = MutableStateFlow(true)
     val lampLocked: StateFlow<Boolean> = _lampLocked.asStateFlow()
 
+    val openedAt: StateFlow<Map<Long, Long>> get() = app.chatVisits.opened
+
+    val writtenThreadIds: StateFlow<Set<Long>> by lazy {
+        app.database.messageDao().observeThreadIdsOwnerWroteIn().map { it.toSet() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    }
+
     fun selectConversation(threadId: Long?) {
+        // stamp both the chat being opened and the one being left
+        _selectedThreadId.value?.let { app.chatVisits.markOpened(it) }
+        threadId?.let { app.chatVisits.markOpened(it) }
         _selectedThreadId.value = threadId
         if (threadId != null) {
             viewModelScope.launch {

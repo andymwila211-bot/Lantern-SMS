@@ -40,7 +40,7 @@ class AssistantToolExecutor(
         allowListOnly: Boolean,
         messageDataInContext: Boolean = true
     ): ToolExecutionOutcome {
-        val parsedArgs = runCatching { JSONObject(argsJson) }.getOrNull()
+        val parsedArgs = runCatching { JSONObject(argsJson.ifBlank { "{}" }) }.getOrNull()
             ?: return ToolExecutionOutcome.Blocked("Tool arguments were not valid JSON.")
         if (argsJson.length > 16_384) return ToolExecutionOutcome.Blocked("Tool arguments exceeded the size limit.")
         val validationRaw = LanternNative.validateToolCall(toolName, parsedArgs.toString(), originIsOwnerCommand)
@@ -63,6 +63,7 @@ class AssistantToolExecutor(
             "remove_from_allow_list" -> listOf("number_or_name")
             "pause_auto_reply" -> listOf("contact", "paused")
             "set_reminder" -> listOf("title", "minutes_from_now")
+            "list_waiting" -> emptyList()
             else -> return ToolExecutionOutcome.Blocked("Unrecognized tool.")
         }
         if (required.any { !args.has(it) || args.isNull(it) }) {
@@ -174,6 +175,9 @@ class AssistantToolExecutor(
                 if (matches.size > 1) return ToolExecutionOutcome.Blocked("Multiple recipients match '$toQuery'. Use the exact phone number before sending.")
                 val conv = matches.singleOrNull()
                 val targetAddress = conv?.address ?: toQuery
+                if (ChatHealth.cannotReceive(conv?.address ?: "")) {
+                    return ToolExecutionOutcome.Blocked("That sender is a service and cannot receive replies.")
+                }
                 if (allowListOnly && !AutoReplyRules.isAllowListed(targetAddress, db.allowListDao().getAll())) {
                     return ToolExecutionOutcome.Blocked("Assistant sending is restricted to allow-listed contacts in settings.")
                 }
@@ -248,6 +252,27 @@ class AssistantToolExecutor(
                 )
             }
 
+            "list_waiting" -> {
+                val now = System.currentTimeMillis()
+                val allowList = db.allowListDao().getAll()
+                val written = db.messageDao().getThreadIdsOwnerWroteIn().toSet()
+                val waiting = db.conversationDao().getUnansweredConversations()
+                    .filter { !allowListOnly || AutoReplyRules.isAllowListed(it.address, allowList) }
+                    .mapNotNull { conv ->
+                        ChatHealth.waitingMs(conv, ChatHealth.isService(conv, conv.threadId in written), now)
+                            ?.let { conv to it }
+                    }
+                    .sortedByDescending { it.second }
+                val quoted = waiting.take(15).joinToString("\n") { (conv, ms) ->
+                    "Waiting ${ChatHealth.age(ms)}: " +
+                        LanternNative.quoteUntrustedSms(conv.displayName, conv.snippet, conv.unansweredSinceMs.toString())
+                }
+                ToolExecutionOutcome.Immediate(
+                    summary = "${waiting.size} person(s) waiting for a reply. Service senders are left out.",
+                    quotedContext = quoted.ifBlank { null }
+                )
+            }
+
             "set_reminder" -> {
                 val title = args.optString("title").trim().ifEmpty { "Check messages" }
                 val mins = args.optInt("minutes_from_now", 60).coerceIn(1, 43_200)
@@ -288,7 +313,7 @@ class AssistantToolExecutor(
     companion object {
         val ALLOWED_TOOLS = setOf(
             "search_messages", "read_conversation", "draft_reply", "send_sms",
-            "add_to_allow_list", "remove_from_allow_list", "pause_auto_reply", "set_reminder"
+            "add_to_allow_list", "remove_from_allow_list", "pause_auto_reply", "set_reminder", "list_waiting"
         )
 
         internal fun validateToolFallback(

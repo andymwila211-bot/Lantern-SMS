@@ -137,6 +137,14 @@ object LlmValidation {
         )
         arr.put(
             toolSpec(
+                "list_waiting",
+                "List people who are waiting for the owner's reply, longest first. Service senders are excluded.",
+                JSONObject(),
+                emptyList()
+            )
+        )
+        arr.put(
+            toolSpec(
                 "set_reminder",
                 "Schedule a local notification reminder for the owner.",
                 JSONObject().apply {

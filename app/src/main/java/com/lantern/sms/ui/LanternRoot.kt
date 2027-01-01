@@ -92,6 +92,8 @@ fun LanternRoot(
         }
     }
     val conversations by mainVm.conversations.collectAsState()
+    val writtenIds by mainVm.writtenThreadIds.collectAsState()
+    val openedAt by mainVm.openedAt.collectAsState()
     val allowListedIds by mainVm.allowListedThreadIds.collectAsState()
     val selectedThreadId by mainVm.selectedThreadId.collectAsState()
     val selectedConv by mainVm.selectedConversation.collectAsState()
@@ -307,6 +309,8 @@ fun LanternRoot(
                                 ConversationListScreen(
                                     conversations = conversations,
                                     allowListedIds = allowListedIds,
+                                    writtenThreadIds = writtenIds,
+                                    openedAt = openedAt,
                                     selectedThreadId = selectedThreadId,
                                     settings = settings,
                                     composingNew = composingNew,
@@ -321,6 +325,8 @@ fun LanternRoot(
                                 ConversationListScreen(
                                     conversations = conversations,
                                     allowListedIds = allowListedIds,
+                                    writtenThreadIds = writtenIds,
+                                    openedAt = openedAt,
                                     selectedThreadId = selectedThreadId,
                                     settings = settings,
                                     composingNew = composingNew,
@@ -389,6 +395,8 @@ fun LanternRoot(
                             ConversationListScreen(
                                 conversations = conversations,
                                 allowListedIds = allowListedIds,
+                                writtenThreadIds = writtenIds,
+                                openedAt = openedAt,
                                 selectedThreadId = selectedThreadId,
                                 settings = settings,
                                 composingNew = composingNew,

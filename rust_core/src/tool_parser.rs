@@ -14,6 +14,7 @@ pub const ALLOWED_TOOLS: &[&str] = &[
     "remove_from_allow_list",
     "pause_auto_reply",
     "set_reminder",
+    "list_waiting",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

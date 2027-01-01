@@ -1,5 +1,7 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.domain.ChatHealth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import com.lantern.sms.ui.components.ChatHeader
 import com.lantern.sms.ui.skins.woodBeam
 import androidx.compose.material3.IconButton
@@ -226,7 +228,13 @@ fun ConversationScreen(
                     .height(1.dp)
                     .background(palette.textSecondary.copy(alpha = 0.12f))
             )
-            LanternComposer(
+            if (ChatHealth.cannotReceive(conversation.address)) Text(
+                text = "${conversation.displayName} is a service and can't receive replies.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().woodBeam(73).navigationBarsPadding().padding(16.dp)
+            ) else LanternComposer(
                 modifier = Modifier.woodBeam(73),
                 text = draft,
                 placeholder = "Write a message…",

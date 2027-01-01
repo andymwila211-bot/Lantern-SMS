@@ -61,6 +61,8 @@ class LanternApp : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    val chatVisits by lazy { com.lantern.sms.data.local.ChatVisits(this) }
+
     override fun onCreate() {
         super.onCreate()
         // Never run app initialization inside the isolated `:crash` diagnostic process,
@@ -100,6 +102,7 @@ class LanternApp : Application() {
                 feedback = feedback
             )
             toolExecutor = AssistantToolExecutor(database, repository, reminderManager)
+            runCatching { com.lantern.sms.work.WaitingNudgeWorker.schedule(this) }
 
             runCatching {
                 NotificationHelper.ensureChannels(this)
