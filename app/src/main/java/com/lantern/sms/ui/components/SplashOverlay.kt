@@ -30,10 +30,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lantern.sms.ui.lantern.RealLamp
+import com.lantern.sms.R
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.delay
 
-/** Start-up screen: the lamp is lit, the name appears, then it gets out of the way. Tap skips it. */
+/** Start-up screen: the mark is there, the name appears, then it gets out of the way. Tap skips it. */
 @Composable
 fun SplashOverlay(reducedMotion: Boolean) {
     var visible by rememberSaveable { mutableStateOf(true) }
@@ -65,12 +67,12 @@ fun SplashOverlay(reducedMotion: Boolean) {
         contentAlignment = Alignment.Center
     ) {
         // same size and place as the window background, so there is no jump when this appears
-        RealLamp(flameColor = Color(0xFFFFA63D), modifier = Modifier.size(150.dp, 225.dp), flame = light.value)
+        Image(painterResource(R.drawable.splash_mark), contentDescription = null, modifier = Modifier.size(180.dp))
         Text(
             text = "Lantern",
             style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp),
             color = Color(0xFFF3E9DA),
-            modifier = Modifier.offset(y = 150.dp).graphicsLayer { alpha = light.value }
+            modifier = Modifier.offset(y = 128.dp).graphicsLayer { alpha = light.value }
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

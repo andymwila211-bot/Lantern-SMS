@@ -9,6 +9,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import com.lantern.sms.ui.lantern.Cobwebs
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -95,4 +97,29 @@ fun Modifier.screenBackground(): Modifier {
 fun Modifier.woodBeam(seed: Int = 61): Modifier {
     val palette = LocalLanternPalette.current
     return if (palette.woodGrain) woodTexture("beam", seed, palette.surfaceElevated) else this
+}
+
+private var websCache: Pair<IntSize, ImageBitmap>? = null
+
+/** Dust and cobwebs strung over everything in this panel. Touches pass straight through. */
+@Composable
+fun Modifier.neglected(enabled: Boolean): Modifier {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val unit = LocalDensity.current.density
+    val sheet by produceState(websCache, size, enabled) {
+        if (!enabled || size.width <= 0 || size.height <= 0) return@produceState
+        value = websCache?.takeIf { it.first == size } ?: withContext(Dispatchers.Default) {
+            val pixels = Cobwebs.render(size.width, size.height, unit)
+            size to Bitmap.createBitmap(pixels, size.width, size.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }.also { websCache = it }
+    }
+    return this
+        .onSizeChanged { size = it }
+        .drawWithContent {
+            drawContent()
+            val image = sheet?.second
+            if (enabled && image != null) {
+                drawImage(image, dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()))
+            }
+        }
 }

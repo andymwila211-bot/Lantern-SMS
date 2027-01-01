@@ -34,7 +34,9 @@ import com.lantern.sms.data.local.LayoutMode
 import com.lantern.sms.diagnostics.CrashReporter
 import com.lantern.sms.ui.components.BiometricGate
 import com.lantern.sms.ui.components.PermissionBanner
-import com.lantern.sms.ui.lantern.VerticalLampRail
+import com.lantern.sms.ui.components.SideRail
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.listSaver
 import com.lantern.sms.ui.screens.ActivityLogScreen
 import com.lantern.sms.ui.screens.AiSettingsScreen
 import com.lantern.sms.ui.screens.AllowListScreen
@@ -94,7 +96,6 @@ fun LanternRoot(
     val selectedThreadId by mainVm.selectedThreadId.collectAsState()
     val selectedConv by mainVm.selectedConversation.collectAsState()
     val selectedMsgs by mainVm.selectedMessages.collectAsState()
-    val lampLocked by mainVm.lampLocked.collectAsState()
     val statusMessage by mainVm.statusMessage.collectAsState()
     val analytics by mainVm.analytics.collectAsState()
     val analyticsLoading by mainVm.analyticsLoading.collectAsState()
@@ -113,7 +114,16 @@ fun LanternRoot(
     val contacts by settingsVm.contacts.collectAsState()
 
     var unlocked by remember(settings.appLockEnabled) { mutableStateOf(!settings.appLockEnabled) }
-    var route by remember { mutableStateOf(LanternRoute.HOME) }
+    // the screens visited, newest last; Back walks down it and only leaves the app from the inbox
+    var backStack by rememberSaveable(
+        stateSaver = listSaver<List<LanternRoute>, String>(
+            save = { stack -> stack.map { it.name } },
+            restore = { names -> names.map(LanternRoute::valueOf) }
+        )
+    ) { mutableStateOf(listOf(LanternRoute.HOME)) }
+    val route = backStack.last()
+    val open: (LanternRoute) -> Unit = { to -> if (to != backStack.last()) backStack = backStack + to }
+    val goBack: () -> Unit = { if (backStack.size > 1) backStack = backStack.dropLast(1) }
     var diagRefreshKey by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val recordedWarnings = remember(diagRefreshKey) { CrashReporter.getWarnings(activity) }
@@ -142,8 +152,7 @@ fun LanternRoot(
         themeMode = settings.themeMode,
         lockNightScene = settings.lockNightScene,
         highContrast = settings.highContrastMode,
-        dynamicColor = settings.dynamicColorEnabled,
-        bubbleStyle = settings.bubbleStyle
+        dynamicColor = settings.dynamicColorEnabled
     ) {
         val palette = LocalLanternPalette.current
 
@@ -156,6 +165,9 @@ fun LanternRoot(
             return@LanternTheme
         }
 
+        BackHandler(enabled = backStack.size == 1 && selectedConv != null) { mainVm.selectConversation(null) }
+        BackHandler(enabled = backStack.size > 1) { goBack() }
+
         val insetModifier =
             if (route == LanternRoute.HOME || route == LanternRoute.ASSISTANT) Modifier
             else Modifier.systemBarsPadding()
@@ -167,9 +179,7 @@ fun LanternRoot(
                     pendingConfirmation = pendingConfirmation,
                     spokenOutputEvent = spokenEvent,
                     settings = settings,
-                    lampLocked = lampLocked,
-                    onBack = { route = LanternRoute.HOME },
-                    onToggleLampLock = { mainVm.toggleLampLock() },
+                    onBack = goBack,
                     onSendCommand = { assistantVm.sendOwnerCommand(it) },
                     onClearHistory = { assistantVm.clearHistory() },
                     onPhaseChanged = { assistantVm.setPhase(it) },
@@ -183,18 +193,18 @@ fun LanternRoot(
                 LanternRoute.SETTINGS -> AppSettingsScreen(
                     settings = settings,
                     onUpdateSettings = { settingsVm.updateSettings(it) },
-                    onOpenAllowList = { route = LanternRoute.ALLOW_LIST },
-                    onOpenAiSettings = { route = LanternRoute.AI_SETTINGS },
-                    onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
-                    onOpenAnalytics = { route = LanternRoute.ANALYTICS },
-                    onOpenDiagnostics = { route = LanternRoute.DIAGNOSTICS },
-                    onBack = { route = LanternRoute.HOME }
+                    onOpenAllowList = { open(LanternRoute.ALLOW_LIST) },
+                    onOpenAiSettings = { open(LanternRoute.AI_SETTINGS) },
+                    onOpenActivityLog = { open(LanternRoute.ACTIVITY_LOG) },
+                    onOpenAnalytics = { open(LanternRoute.ANALYTICS) },
+                    onOpenDiagnostics = { open(LanternRoute.DIAGNOSTICS) },
+                    onBack = goBack
                 )
 
                 LanternRoute.ALLOW_LIST -> AllowListScreen(
                     entries = allowList,
                     contacts = contacts,
-                    onBack = { route = LanternRoute.SETTINGS },
+                    onBack = goBack,
                     onLoadContacts = { settingsVm.loadContacts() },
                     onAddContact = { name, num -> settingsVm.addAllowListContact(name, num) },
                     onToggleEntry = { entry, enabled -> settingsVm.toggleAllowListEntry(entry, enabled) },
@@ -218,12 +228,12 @@ fun LanternRoot(
                     onDeleteProfile = { settingsVm.deleteProfile(it) },
                     onTestConnection = { settingsVm.testConnection(it) },
                     onUpdateSettings = { settingsVm.updateSettings(it) },
-                    onBack = { route = LanternRoute.SETTINGS }
+                    onBack = goBack
                 )
 
                 LanternRoute.ACTIVITY_LOG -> ActivityLogScreen(
                     logs = logs,
-                    onBack = { route = LanternRoute.HOME },
+                    onBack = goBack,
                     onClear = { settingsVm.clearAutoReplyLogs() }
                 )
 
@@ -234,12 +244,12 @@ fun LanternRoot(
                     onRefresh = { mainVm.refreshAnalytics() },
                     onAddAllowList = { name, num -> mainVm.addAllowListFromRecommendation(name, num) },
                     onApplyRecommendedDelay = { mainVm.applyRecommendedDelay(it) },
-                    onBack = { route = LanternRoute.HOME }
+                    onBack = goBack
                 )
 
                 LanternRoute.DIAGNOSTICS -> DiagnosticsScreen(
                     app = app,
-                    onBack = { route = LanternRoute.SETTINGS },
+                    onBack = goBack,
                     onLogsCleared = { diagRefreshKey++ }
                 )
 
@@ -251,14 +261,14 @@ fun LanternRoot(
                                     title = "Previous crash recorded",
                                     message = "Lantern saved the last error report so you can copy and share it.",
                                     buttonLabel = "View log",
-                                    onAction = { route = LanternRoute.DIAGNOSTICS }
+                                    onAction = { open(LanternRoute.DIAGNOSTICS) }
                                 )
                             } else if (recordedWarnings.isNotEmpty()) {
                                 PermissionBanner(
                                     title = "Startup warning (${recordedWarnings.size})",
                                     message = "A component is running in safe fallback mode. Open diagnostics for details.",
                                     buttonLabel = "Details",
-                                    onAction = { route = LanternRoute.DIAGNOSTICS }
+                                    onAction = { open(LanternRoute.DIAGNOSTICS) }
                                 )
                             }
                             if (!isDefaultSmsApp) {
@@ -281,21 +291,12 @@ fun LanternRoot(
 
                     var composingNew by rememberSaveable { mutableStateOf(false) }
                     val sideRail: @Composable () -> Unit = {
-                            VerticalLampRail(
-                                conversations = conversations,
-                                allowListedSet = allowListedIds,
-                                selectedThreadId = selectedThreadId,
-                                delayMinutes = settings.autoReplyDelayMinutes,
-                                cobwebsEnabled = settings.cobwebsEnabled,
-                                masterAutoReplyOn = settings.masterAutoReplyEnabled,
-                                onSelectConversation = { mainVm.selectConversation(it) },
-                                bubbleStyle = settings.bubbleStyle,
-                                onOpenAssistant = { route = LanternRoute.ASSISTANT },
-                                onOpenAnalytics = { route = LanternRoute.ANALYTICS },
-                                onOpenSettings = { route = LanternRoute.SETTINGS },
-                                onOpenActivityLog = { route = LanternRoute.ACTIVITY_LOG },
-                                onNewMessage = { composingNew = true }
-                            )
+                        SideRail(
+                            onNewMessage = { composingNew = true },
+                            onOpenActivityLog = { open(LanternRoute.ACTIVITY_LOG) },
+                            onOpenAnalytics = { open(LanternRoute.ANALYTICS) },
+                            onOpenSettings = { open(LanternRoute.SETTINGS) }
+                        )
                     }
 
                     if (useSplitView) {
@@ -310,6 +311,7 @@ fun LanternRoot(
                                     settings = settings,
                                     composingNew = composingNew,
                                     onComposingNewChange = { composingNew = it },
+                                    onOpenAssistant = { open(LanternRoute.ASSISTANT) },
                                     topBanner = banners,
                                     onSelectConversation = { mainVm.selectConversation(it) },
                                     onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
@@ -323,6 +325,7 @@ fun LanternRoot(
                                     settings = settings,
                                     composingNew = composingNew,
                                     onComposingNewChange = { composingNew = it },
+                                    onOpenAssistant = { open(LanternRoute.ASSISTANT) },
                                     topBanner = banners,
                                     onSelectConversation = { mainVm.selectConversation(it) },
                                     onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },
@@ -336,7 +339,6 @@ fun LanternRoot(
                                         onDraftChanged = { mainVm.saveDraft(activeSplitConv.threadId, it) },
                                         settings = settings,
                                         isAllowListed = activeSplitConv.threadId in allowListedIds,
-                                        lampLocked = lampLocked,
                                         showBackButton = false,
                                         onBack = { mainVm.selectConversation(null) },
                                         onSendSms = { body, done -> mainVm.sendReply(activeSplitConv.address, body, done) },
@@ -347,12 +349,7 @@ fun LanternRoot(
                                                 !activeSplitConv.autoReplyPaused
                                             )
                                         },
-                                        onToggleLampLock = { mainVm.toggleLampLock() },
-                                        onLampColorPicked = { mainVm.setConversationLampColor(activeSplitConv.threadId, it) },
                                         onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(activeSplitConv.threadId, it) },
-                                        onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
-                                        onSnapBack = { app.feedback.hapticSnap() },
-                                        onBubbleStylePicked = { style -> settingsVm.updateSettings { it.copy(bubbleStyle = style) } },
                                         onRetryFailed = { failedMsg -> mainVm.retryFailedMessage(failedMsg) },
                                         onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) },
                                         onLoadOlderMessages = { mainVm.loadOlderMessages() },
@@ -371,7 +368,6 @@ fun LanternRoot(
                                 onDraftChanged = { mainVm.saveDraft(activeConv.threadId, it) },
                                 settings = settings,
                                 isAllowListed = activeConv.threadId in allowListedIds,
-                                lampLocked = lampLocked,
                                 showBackButton = true,
                                 onBack = { mainVm.selectConversation(null) },
                                 onSendSms = { body, done -> mainVm.sendReply(activeConv.address, body, done) },
@@ -382,12 +378,7 @@ fun LanternRoot(
                                         !activeConv.autoReplyPaused
                                     )
                                 },
-                                onToggleLampLock = { mainVm.toggleLampLock() },
-                                onLampColorPicked = { mainVm.setConversationLampColor(activeConv.threadId, it) },
                                 onToggleAssistantTrusted = { mainVm.setConversationAssistantTrusted(activeConv.threadId, it) },
-                                onDragSpeedChanged = { spd, active -> app.feedback.updateDragHum(spd, active) },
-                                onSnapBack = { app.feedback.hapticSnap() },
-                                onBubbleStylePicked = { style -> settingsVm.updateSettings { it.copy(bubbleStyle = style) } },
                                 onRetryFailed = { failedMsg -> mainVm.retryFailedMessage(failedMsg) },
                                 onUndoPending = { pendingMsg -> mainVm.undoPendingSms(pendingMsg.id) },
                                 onLoadOlderMessages = { mainVm.loadOlderMessages() }
@@ -402,6 +393,7 @@ fun LanternRoot(
                                 settings = settings,
                                 composingNew = composingNew,
                                 onComposingNewChange = { composingNew = it },
+                                onOpenAssistant = { open(LanternRoute.ASSISTANT) },
                                 topBanner = banners,
                                 onSelectConversation = { mainVm.selectConversation(it) },
                                 onStartNewMessage = { addr, body -> mainVm.startNewConversation(addr, body) },

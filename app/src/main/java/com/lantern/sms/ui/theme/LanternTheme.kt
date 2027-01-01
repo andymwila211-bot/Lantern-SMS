@@ -1,7 +1,6 @@
 package com.lantern.sms.ui.theme
 
 import com.lantern.sms.ui.skins.WoodSkin
-import com.lantern.sms.ui.lantern.BubbleStyle
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -132,7 +131,6 @@ fun LanternTheme(
     lockNightScene: Boolean = false,
     highContrast: Boolean = false,
     dynamicColor: Boolean = false,
-    bubbleStyle: BubbleStyle = BubbleStyle.JELLY,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -144,7 +142,7 @@ fun LanternTheme(
         dynamicColor = dynamicColor
     )
     // a material mode owns the whole app's colours; high contrast always wins
-    val palette = if (bubbleStyle == BubbleStyle.WOOD && !highContrast) WoodSkin.palette(timeOfDay) else timeOfDay
+    val palette = if (!highContrast) WoodSkin.palette(timeOfDay) else timeOfDay
 
     val colorScheme = if (palette.isLight) {
         lightColorScheme(

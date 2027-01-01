@@ -1,5 +1,6 @@
 package com.lantern.sms.ui.screens
 
+import com.lantern.sms.ui.components.ChatHeader
 import com.lantern.sms.ui.skins.woodBeam
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -12,12 +13,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import com.lantern.sms.ui.lantern.BubbleStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,39 +53,22 @@ import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
 import com.lantern.sms.data.local.ConversationEntity
 import com.lantern.sms.data.local.MessageEntity
-import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.ui.components.specularGlassBorder
 import com.lantern.sms.ui.lantern.FrostedGlassBubble
 import com.lantern.sms.ui.lantern.PrefetchBubbles
-import com.lantern.sms.ui.lantern.HangingLampHeader
 import com.lantern.sms.ui.lantern.LanternComposer
-import com.lantern.sms.ui.lantern.LanternScene
 import com.lantern.sms.ui.theme.LocalLanternPalette
 import compose.icons.TablerIcons
-import compose.icons.tablericons.Palette
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.HazeState
-
-private val LAMP_COLOR_CHOICES = listOf(
-    0xFFE5A456.toInt(),
-    0xFFD98A54.toInt(),
-    0xFFE2BE6B.toInt(),
-    0xFFA8B89A.toInt(),
-    0xFF8AA8BE.toInt(),
-    0xFF9CB6CC.toInt(),
-    0xFFC9938C.toInt(),
-    0xFFB5A3C4.toInt()
-)
 
 @Composable
 fun ConversationScreen(
@@ -98,18 +78,12 @@ fun ConversationScreen(
     onDraftChanged: (String) -> Unit = {},
     settings: AppSettingsState,
     isAllowListed: Boolean,
-    lampLocked: Boolean,
     showBackButton: Boolean,
     onBack: () -> Unit,
     onSendSms: (String, (Boolean) -> Unit) -> Unit,
     onSendMms: (String?, Uri, (Boolean) -> Unit) -> Unit,
     onTogglePause: () -> Unit,
-    onToggleLampLock: () -> Unit,
-    onLampColorPicked: (Int) -> Unit,
     onToggleAssistantTrusted: (Boolean) -> Unit,
-    onDragSpeedChanged: (Float, Boolean) -> Unit,
-    onSnapBack: () -> Unit,
-    onBubbleStylePicked: ((BubbleStyle) -> Unit)? = null,
     onRetryFailed: ((MessageEntity) -> Unit)? = null,
     onUndoPending: ((MessageEntity) -> Unit)? = null,
     onLoadOlderMessages: () -> Unit = {},
@@ -122,30 +96,8 @@ fun ConversationScreen(
     LaunchedEffect(conversation.threadId, initialDraft) {
         if (!hasLocalDraftEdits && draft != initialDraft) draft = initialDraft
     }
-    var showLampOptions by remember { mutableStateOf(false) }
+    var showOptions by remember { mutableStateOf(false) }
     val hazeState = remember { HazeState() }
-
-    var sceneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    var sceneWidth by remember { mutableStateOf(600f) }
-    var lampOffsetFromCenter by remember { mutableStateOf(Offset(0f, 120f)) }
-
-    val now = System.currentTimeMillis()
-    val recentAiFlicker = (now - conversation.lastAiFlickerMs) in 0L..8_000L
-    val baseArgb = conversation.customLampColor ?: LanternNative.hashLampColor(conversation.displayName)
-    val lampColor = if (recentAiFlicker) palette.aiGlassEdge else Color(baseArgb)
-
-    val unansweredMs = if (conversation.lastMessageIsIncoming && conversation.unansweredSinceMs != null) {
-        (now - conversation.unansweredSinceMs).coerceAtLeast(0L)
-    } else 0L
-    val delayMs = settings.autoReplyDelayMinutes.coerceAtLeast(1) * 60_000L
-    val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
-    val cobwebs = if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
-
-    val localLampCenter = Offset(sceneWidth * 0.5f + lampOffsetFromCenter.x, lampOffsetFromCenter.y)
-    val rootLampCenter = Offset(
-        sceneOriginInRoot.x + localLampCenter.x,
-        sceneOriginInRoot.y + localLampCenter.y
-    )
 
     val listState = rememberLazyListState()
     var initialPositioned by remember(conversation.threadId) { mutableStateOf(false) }
@@ -197,20 +149,7 @@ fun ConversationScreen(
         if (conversation.autoReplyPaused) append(" • Auto-reply paused")
     }
 
-    LanternScene(
-        lampPosition = localLampCenter,
-        lampColor = lampColor,
-        flameIntensity = flame,
-        dustMotesEnabled = settings.dustMotesEnabled,
-        flickerEnabled = settings.flickerEnabled,
-        reducedMotion = settings.reducedMotion,
-        modifier = modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                sceneOriginInRoot = coords.positionInRoot()
-                sceneWidth = coords.size.width.toFloat()
-            }
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             var overlayHeaderHeightPx by remember(conversation.threadId) { mutableIntStateOf(0) }
             val density = LocalDensity.current
@@ -220,7 +159,7 @@ fun ConversationScreen(
             // only establishes the initial resting position; scrolling carries older
             // bubbles underneath the translucent header instead of clipping them.
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                PrefetchBubbles(messages, listState, settings.bubbleStyle)
+                PrefetchBubbles(messages, listState)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -250,9 +189,7 @@ fun ConversationScreen(
                         }
                         FrostedGlassBubble(
                             message = msg,
-                            lampPositionInRoot = rootLampCenter,
                             reducedMotion = settings.reducedMotion,
-                            bubbleStyle = settings.bubbleStyle,
                             onRetryFailed = onRetryFailed,
                             onUndoPending = onUndoPending
                         )
@@ -270,24 +207,14 @@ fun ConversationScreen(
                         )
                         .onGloballyPositioned { overlayHeaderHeightPx = it.size.height }
                 ) {
-                    HangingLampHeader(
+                    ChatHeader(
                         title = conversation.displayName,
                         subtitle = subtitle,
-                        lampColor = lampColor,
-                        flameIntensity = flame,
-                        cobwebStrands = cobwebs,
-                        isLocked = lampLocked,
-                        isFixed = settings.lampFixed,
-                        reducedMotion = settings.reducedMotion,
                         showBackButton = showBackButton,
                         isPaused = conversation.autoReplyPaused,
-                        onToggleLock = onToggleLampLock,
                         onBack = onBack,
                         onTogglePause = onTogglePause,
-                        onOptions = { showLampOptions = true },
-                        onDragSpeedChanged = onDragSpeedChanged,
-                        onSnapBack = onSnapBack,
-                        onLampCenterChanged = { lampOffsetFromCenter = it }
+                        onOptions = { showOptions = true }
                     )
                 }
             }
@@ -336,71 +263,13 @@ fun ConversationScreen(
         }
     }
 
-    if (showLampOptions) {
+    if (showOptions) {
         AlertDialog(
-            onDismissRequest = { showLampOptions = false },
+            onDismissRequest = { showOptions = false },
             containerColor = palette.surfaceElevated,
-            title = { Text("${conversation.displayName} lamp", color = palette.textPrimary) },
+            title = { Text(conversation.displayName, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(
-                        text = "Choose lamp glass color",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LAMP_COLOR_CHOICES.take(4).forEach { argb ->
-                            val selected = baseArgb == argb
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .border(
-                                        width = if (selected) 2.5.dp else 0.dp,
-                                        color = if (selected) Color.White else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onLampColorPicked(argb) }
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LAMP_COLOR_CHOICES.drop(4).forEach { argb ->
-                            val selected = baseArgb == argb
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .border(
-                                        width = if (selected) 2.5.dp else 0.dp,
-                                        color = if (selected) Color.White else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onLampColorPicked(argb) }
-                            )
-                        }
-                    }
-                    if (onBubbleStylePicked != null) {
-                        Text(
-                            text = "Bubble material",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            BubbleStyle.values().forEach { style ->
-                                FilterChip(
-                                    selected = settings.bubbleStyle == style,
-                                    onClick = { onBubbleStylePicked(style) },
-                                    label = { Text(style.label) }
-                                )
-                            }
-                        }
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -427,7 +296,7 @@ fun ConversationScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLampOptions = false }) {
+                TextButton(onClick = { showOptions = false }) {
                     Text("Done", color = palette.lampAmber)
                 }
             }

@@ -1,8 +1,9 @@
 package com.lantern.sms.ui.screens
 
-import com.lantern.sms.ui.lantern.AssistantMark
+import com.lantern.sms.ui.components.InboxHeader
+import com.lantern.sms.ui.components.WoodAvatar
+import com.lantern.sms.ui.skins.neglected
 import com.lantern.sms.ui.skins.woodBeam
-import compose.icons.tablericons.User
 import compose.icons.tablericons.DotsVertical
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -60,15 +61,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
 import com.lantern.sms.data.local.ConversationEntity
-import com.lantern.sms.data.local.LampRowMode
-import com.lantern.sms.nativebridge.LanternNative
 import com.lantern.sms.ui.components.EditorialEmptyState
 import com.lantern.sms.ui.components.GlassIconButton
 import com.lantern.sms.ui.components.GlassSectionHeader
 import com.lantern.sms.ui.components.GlassSurface
 import com.lantern.sms.ui.components.specularGlassBorder
-import com.lantern.sms.ui.lantern.CobwebOverlay
-import com.lantern.sms.ui.lantern.HorizontalLampStrip
 import com.lantern.sms.ui.theme.LocalLanternPalette
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ChartBar
@@ -94,6 +91,7 @@ fun ConversationListScreen(
     settings: AppSettingsState,
     composingNew: Boolean,
     onComposingNewChange: (Boolean) -> Unit,
+    onOpenAssistant: () -> Unit,
     topBanner: @Composable () -> Unit = {},
     onSelectConversation: (Long) -> Unit,
     onStartNewMessage: (String, String) -> Unit,
@@ -119,51 +117,16 @@ fun ConversationListScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0f to palette.lampAmber.copy(alpha = if (palette.highContrast) 0f else 0.13f),
-                    0.32f to Color.Transparent
-                )
-            )
+            .neglected(enabled = settings.cobwebsEnabled && !palette.highContrast)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Editorial top header with circular glass controls
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Lantern",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = palette.textPrimary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (settings.masterAutoReplyEnabled) palette.lampAmber
-                                    else palette.textSecondary.copy(alpha = 0.4f)
-                                )
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (settings.masterAutoReplyEnabled)
-                                "Auto-reply active · ${settings.autoReplyDelayMinutes}m"
-                            else "Auto-reply off",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (settings.masterAutoReplyEnabled) palette.lampAmber else palette.textSecondary
-                        )
-                    }
-                }
-            }
+            InboxHeader(
+                autoReplyOn = settings.masterAutoReplyEnabled,
+                delayMinutes = settings.autoReplyDelayMinutes,
+                onClick = onOpenAssistant
+            )
 
             // Keep system/permission notices between identity and discovery controls.
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { topBanner() }
@@ -372,18 +335,6 @@ private fun ConversationRowCard(
     onClick: () -> Unit
 ) {
     val palette = LocalLanternPalette.current
-    val now = System.currentTimeMillis()
-    val recentAiFlicker = (now - conv.lastAiFlickerMs) in 0L..8_000L
-    val baseColor = if (recentAiFlicker) palette.aiGlassEdge
-    else Color(conv.customLampColor ?: LanternNative.hashLampColor(conv.displayName))
-
-    val unansweredMs = if (conv.lastMessageIsIncoming && conv.unansweredSinceMs != null) {
-        (now - conv.unansweredSinceMs).coerceAtLeast(0L)
-    } else 0L
-    val delayMs = settings.autoReplyDelayMinutes.coerceAtLeast(1) * 60_000L
-    val flame = LanternNative.neglectFlame(unansweredMs, delayMs)
-    val cobwebs = if (settings.cobwebsEnabled) LanternNative.neglectCobwebs(unansweredMs, delayMs) else 0
-
     val dateText = remember(conv.lastTimestampMs) { shortTime(conv.lastTimestampMs) }
     val unread = conv.unreadCount > 0
 
@@ -411,45 +362,13 @@ private fun ConversationRowCard(
                 .height(1.dp)
                 .background(palette.textPrimary.copy(alpha = 0.07f))
         )
-        if (cobwebs > 0 && !palette.highContrast) {
-            CobwebOverlay(
-                strandCount = cobwebs,
-                swayPhase = (conv.threadId % 7) * 0.6f,
-                modifier = Modifier.matchParentSize()
-            )
-        }
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val materialPair = when (settings.bubbleStyle) {
-                com.lantern.sms.ui.lantern.BubbleStyle.FROSTED -> Color(0xFF8BAFC5) to Color(0xFF263B4C)
-                com.lantern.sms.ui.lantern.BubbleStyle.JELLY -> Color(0xFF8BE2E8) to Color(0xFF17677A)
-                com.lantern.sms.ui.lantern.BubbleStyle.STONE -> Color(0xFFC2C8CE) to Color(0xFF555D66)
-                com.lantern.sms.ui.lantern.BubbleStyle.WOOD -> Color(0xFFE0B17C) to Color(0xFF754321)
-                com.lantern.sms.ui.lantern.BubbleStyle.STAMP -> Color(0xFFF0DFC0) to Color(0xFF92724D)
-            }
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(materialPair.first, materialPair.second))),
-                contentAlignment = Alignment.Center
-            ) {
-                val first = conv.displayName.trim().firstOrNull()
-                if (first != null && first.isLetter()) {
-                    Text(
-                        text = first.uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color(0xFF17120D)
-                    )
-                } else {
-                    Icon(TablerIcons.User, contentDescription = null, tint = Color(0xFF17120D), modifier = Modifier.size(22.dp))
-                }
-            }
+            WoodAvatar(name = conv.displayName, size = 50.dp)
 
             Spacer(Modifier.width(13.dp))
 

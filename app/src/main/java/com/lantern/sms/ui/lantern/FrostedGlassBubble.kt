@@ -2,7 +2,6 @@ package com.lantern.sms.ui.lantern
 
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import kotlin.math.hypot
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +19,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
@@ -61,8 +59,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -90,9 +86,7 @@ import java.util.Locale
 @Composable
 fun FrostedGlassBubble(
     message: MessageEntity,
-    lampPositionInRoot: Offset,
     reducedMotion: Boolean = false,
-    bubbleStyle: BubbleStyle = BubbleStyle.JELLY,
     onRetryFailed: ((MessageEntity) -> Unit)? = null,
     onUndoPending: ((MessageEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -103,7 +97,6 @@ fun FrostedGlassBubble(
     val isAi = message.source == MessageSource.AI_AUTO_REPLY
     val isAssistant = message.source == MessageSource.ASSISTANT_REQUEST
 
-    var centerInRoot by remember { mutableStateOf(Offset.Zero) }
     var appeared by remember {
         mutableStateOf(reducedMotion || System.currentTimeMillis() - message.timestampMs >= 5_000L)
     }
@@ -130,12 +123,7 @@ fun FrostedGlassBubble(
     // how far the slab is pushed: springs overshoot, which is the wobble
     val push = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val softness = when (bubbleStyle) {
-        BubbleStyle.JELLY -> spring<Float>(dampingRatio = 0.28f, stiffness = 320f)
-        BubbleStyle.STONE -> spring<Float>(dampingRatio = 1f, stiffness = 1400f)
-        BubbleStyle.WOOD -> spring<Float>(dampingRatio = 0.55f, stiffness = 900f)
-        BubbleStyle.STAMP, BubbleStyle.FROSTED -> spring<Float>(dampingRatio = 0.7f, stiffness = 500f)
-    }
+    val softness = remember { spring<Float>(dampingRatio = 0.55f, stiffness = 900f) }
     LaunchedEffect(message.id) {
         val justArrived = System.currentTimeMillis() - message.timestampMs < 5_000L
         if (justArrived && !reducedMotion) {
@@ -170,8 +158,8 @@ fun FrostedGlassBubble(
     val screen = LocalDensity.current
     val footer = footerFor(message)
     val seed = remember(message.id, message.body) { BubbleVariationPicker.seedFor(message.id, message.body) }
-    val lettering = remember(message, bubbleStyle, solid, screen, configuration.screenWidthDp) {
-        letteringFor(message, bubbleStyle, solid, screen.density, screen.fontScale, configuration.screenWidthDp)
+    val lettering = remember(message, solid, screen, configuration.screenWidthDp) {
+        letteringFor(message, solid, screen.density, screen.fontScale, configuration.screenWidthDp)
     }
 
     Column(
@@ -192,16 +180,10 @@ fun FrostedGlassBubble(
                 }
                 .graphicsLayer {
                     val p = if (reducedMotion) 0f else push.value
-                    when (bubbleStyle) {
-                        BubbleStyle.JELLY -> { scaleX = 1f + p * 0.07f; scaleY = 1f - p * 0.12f }
-                        BubbleStyle.STONE -> { translationY = p * 3f * density }
-                        BubbleStyle.WOOD -> { rotationZ = p * if (isSent) -1.4f else 1.4f }
-                        BubbleStyle.STAMP -> { translationY = -p * 4f * density; rotationZ = p * -2f }
-                        BubbleStyle.FROSTED -> { scaleX = 1f - p * 0.03f; scaleY = 1f - p * 0.03f }
-                    }
+                    rotationZ = p * if (isSent) -1.4f else 1.4f
                 }
                 // observes the press without consuming it, so retry still receives its click
-                .pointerInput(bubbleStyle, reducedMotion) {
+                .pointerInput(reducedMotion) {
                     if (reducedMotion) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
@@ -211,20 +193,16 @@ fun FrostedGlassBubble(
                     }
                 }
                 .then(if (canRetry) Modifier.clickable { onRetryFailed?.invoke(message) } else Modifier)
-                .onGloballyPositioned { coords ->
-                    val pos = coords.positionInRoot()
-                    centerInRoot = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
-                }
         ) {
             // the previous bitmap stays up while a new one renders
             val slab by produceState<ImageBitmap?>(
-                initialValue = lettering?.let { ProceduralBubbleEngine.cached(bubbleStyle, isSent, seed, it)?.asImageBitmap() },
-                bubbleStyle, isSent, seed, lettering
+                initialValue = lettering?.let { ProceduralBubbleEngine.cached(isSent, seed, it)?.asImageBitmap() },
+                isSent, seed, lettering
             ) {
-                value = lettering?.let { ProceduralBubbleEngine.cached(bubbleStyle, isSent, seed, it)?.asImageBitmap() }
+                value = lettering?.let { ProceduralBubbleEngine.cached(isSent, seed, it)?.asImageBitmap() }
                 value = lettering?.let {
                     withContext(Dispatchers.Default) {
-                        ProceduralBubbleEngine.getOrRender(bubbleStyle, isSent, seed, it).asImageBitmap()
+                        ProceduralBubbleEngine.getOrRender(isSent, seed, it).asImageBitmap()
                     }
                 }
             }
@@ -232,15 +210,11 @@ fun FrostedGlassBubble(
             Canvas(modifier = Modifier.matchParentSize()) {
                 val image = slab
                 if (lettering != null && image != null) {
-                    // slabs far from the lamp sit a little dimmer
-                    val distance = hypot(lampPositionInRoot.x - centerInRoot.x, lampPositionInRoot.y - centerInRoot.y)
-                    val lit = (1f - distance / (configuration.screenHeightDp * density * 1.6f)).coerceIn(0.78f, 1f)
                     val pad = ProceduralBubbleEngine.OVERFLOW_PAD_PX
                     drawImage(
                         image = image,
                         dstOffset = IntOffset(-pad, -pad),
-                        dstSize = IntSize(size.width.toInt() + pad * 2, size.height.toInt() + pad * 2),
-                        colorFilter = ColorFilter.lighting(Color(lit, lit, lit), Color.Black)
+                        dstSize = IntSize(size.width.toInt() + pad * 2, size.height.toInt() + pad * 2)
                     )
                 } else if (lettering == null) {
                     val cr = CornerRadius(18.dp.toPx(), 18.dp.toPx())
@@ -291,7 +265,7 @@ fun FrostedGlassBubble(
                         text = message.body,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.06f,
-                            fontFamily = if (bubbleStyle.usesSerifTypography) FontFamily.Serif else FontFamily.SansSerif
+                            fontFamily = FontFamily.SansSerif
                         ),
                         color = textColor
                     )
@@ -369,7 +343,6 @@ private fun footerFor(message: MessageEntity): String = listOf(
 /** Null when the message is shown as a plain panel instead of a material. */
 private fun letteringFor(
     message: MessageEntity,
-    style: BubbleStyle,
     highContrast: Boolean,
     density: Float,
     fontScale: Float,
@@ -377,24 +350,24 @@ private fun letteringFor(
 ): ProceduralBubbleEngine.Lettering? {
     val path = message.attachmentUri
     val hasPhoto = !path.isNullOrBlank() && message.attachmentMimeType?.startsWith("image/") != false
-    val carveable = style != BubbleStyle.FROSTED && !highContrast && !hasPhoto &&
+    val carveable = !highContrast && !hasPhoto &&
         message.body.isNotBlank() && message.body.length <= 500 && message.body.codePoints().noneMatch {
             Character.getType(it) == Character.OTHER_SYMBOL.toInt()
         }
     if (!carveable) return null
     return ProceduralBubbleEngine.layoutText(
-        style, BubbleVariationPicker.seedFor(message.id, message.body), message.body, footerFor(message),
+        BubbleVariationPicker.seedFor(message.id, message.body), message.body, footerFor(message),
         density, fontScale, ((screenWidthDp * 0.76f).coerceAtMost(460f) * density).toInt()
     ).takeIf { it.height <= 640 }
 }
 
 /** Renders the slabs just outside the viewport so they are ready before they scroll into it. */
 @Composable
-fun PrefetchBubbles(messages: List<MessageEntity>, listState: LazyListState, style: BubbleStyle) {
+fun PrefetchBubbles(messages: List<MessageEntity>, listState: LazyListState) {
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val highContrast = LocalLanternPalette.current.highContrast
-    LaunchedEffect(messages, style, highContrast, density, screenWidthDp) {
+    LaunchedEffect(messages, highContrast, density, screenWidthDp) {
         snapshotFlow {
             val visible = listState.layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) messages.lastIndex to messages.lastIndex
@@ -407,10 +380,10 @@ fun PrefetchBubbles(messages: List<MessageEntity>, listState: LazyListState, sty
                         ensureActive()
                         val message = messages.getOrNull(index) ?: continue
                         val text = letteringFor(
-                            message, style, highContrast, density.density, density.fontScale, screenWidthDp
+                            message, highContrast, density.density, density.fontScale, screenWidthDp
                         ) ?: continue
                         ProceduralBubbleEngine.getOrRender(
-                            style, !message.isIncoming,
+                            !message.isIncoming,
                             BubbleVariationPicker.seedFor(message.id, message.body), text, urgent = false
                         )
                     }

@@ -36,9 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lantern.sms.data.local.AppSettingsState
-import com.lantern.sms.ui.lantern.BubbleStyle
 import com.lantern.sms.data.local.LayoutMode
-import com.lantern.sms.data.local.ThemeMode
 import com.lantern.sms.ui.components.GlassIconButton
 import com.lantern.sms.ui.components.GlassSectionHeader
 import com.lantern.sms.ui.components.GlassSurface
@@ -187,16 +185,7 @@ fun AppSettingsScreen(
                 query
             )
 
-            SectionHeading("Lantern scene & display", TablerIcons.Palette, query)
-            if (query.isEmpty() || listOf("theme", "light", "dark", "auto").any { it.contains(query, true) } || query.contains("theme")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.values().forEach { mode ->
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
-                        label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                    )
-                }
-            }
+            SectionHeading("Display", TablerIcons.Palette, query)
             if (query.isEmpty() || "layout split pane screen".contains(query, true)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LayoutMode.values().forEach { mode ->
                     FilterChip(
@@ -206,60 +195,11 @@ fun AppSettingsScreen(
                     )
                 }
             }
-            if (query.isEmpty() || listOf("bubble", "material", "jelly", "wood", "stamp", "rock", "frosted", "bubbles").any { it.contains(query, true) || query.contains(it, true) }) Text(
-                text = "Message bubble material",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            if (query.isEmpty() || listOf("bubble", "material", "jelly", "wood", "stamp", "rock", "frosted", "bubbles").any { it.contains(query, true) || query.contains(it, true) }) Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BubbleStyle.values().forEach { style ->
-                    FilterChip(
-                        selected = settings.bubbleStyle == style,
-                        onClick = { onUpdateSettings { it.copy(bubbleStyle = style) } },
-                        label = { Text(style.label) }
-                    )
-                }
-            }
-
             ToggleRow(
-                title = "Dynamic wallpaper accent (Material You)",
-                checked = settings.dynamicColorEnabled,
-                query = query,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(dynamicColorEnabled = v) } }
-            )
-            ToggleRow(
-                title = "Lock scene to night",
-                checked = settings.lockNightScene,
-                query = query,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(lockNightScene = v) } }
-            )
-            ToggleRow(
-                title = "Cobwebs on neglected lamps",
+                title = "Cobwebs and dust on the inbox",
                 checked = settings.cobwebsEnabled,
                 query = query,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(cobwebsEnabled = v) } }
-            )
-            ToggleRow(
-                title = "Dust motes inside cone",
-                checked = settings.dustMotesEnabled,
-                query = query,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(dustMotesEnabled = v) } }
-            )
-            ToggleRow(
-                title = "Subtle filament flicker",
-                checked = settings.flickerEnabled,
-                query = query,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(flickerEnabled = v) } }
-            )
-            ToggleRow(
-                title = "Keep lamp fixed",
-                checked = settings.lampFixed,
-                query = query,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(lampFixed = v) } }
             )
             ToggleRow(
                 title = "Enhanced blur",
@@ -333,7 +273,7 @@ private fun SectionHeading(text: String, icon: ImageVector? = null, query: Strin
         "Auto-reply" -> "delay schedule allow-list activity log"
         "Personal assistant" -> "voice speech spoken tts"
         "Security" -> "diagnostics encryption permissions"
-        "Lantern scene & display" -> "bubble bubbles material jelly wood stamp rock frosted wallpaper lamp web webs dust blur theme layout dynamic accent flicker filament"
+        "Display" -> "bubble bubbles material jelly wood stamp rock frosted wallpaper lamp web webs dust blur theme layout dynamic accent flicker filament"
         "Accessibility" -> "contrast reduced motion"
         "Sound & haptics" -> "volume vibration feedback"
         else -> ""
