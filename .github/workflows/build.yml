@@ -81,6 +81,17 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon
 
+      - name: Verify the APK is installable
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          ls -l "$APK"; sha256sum "$APK"
+          unzip -tq "$APK"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|native-code|testOnly|application-debuggable)"
+          "$BT/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$APK" | grep -E "Verif|SHA-256"
+          "$BT/zipalign" -c -v 4 "$APK" | tail -n 1
+          unzip -l "$APK" | grep -E "lib/.*\.so"
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
